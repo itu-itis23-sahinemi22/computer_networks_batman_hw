@@ -1,0 +1,19 @@
+# build outputs
+out/
+src/Makefile
+*_m.cc
+*_m.h
+*.so
+*.dll
+*.dylib
+*.exe
+*.o
+
+# simulation results (representative runs are copied to submission/ by hand)
+results/
+*.anf.bak
+
+# tooling
+__pycache__/
+.venv/
+.metadata/
