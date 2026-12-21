@@ -55,6 +55,8 @@ void Batman::initialize(int stage)
         useAsymmetricPenalty = par("useAsymmetricPenalty");
         if (windowSize < 1 || windowSize > 16384)
             throw cRuntimeError("windowSize must be in 1..16384");
+        if (tqAverageWindow < 1 || tqAverageWindow > 16384)
+            throw cRuntimeError("tqAverageWindow must be in 1..16384");
 
         // parse "a.b.c.d/len a.b.c.d/len ..."
         std::string s = par("hnaPrefixes").stdstringValue();
