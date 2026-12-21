@@ -222,9 +222,9 @@ void Batman::slideWindow(OriginatorEntry& orig)
         for (auto s = m.begin(); s != m.end();)
             s = outside(s->first, keep) ? m.erase(s) : std::next(s);
     }
-    auto& r = orig.rebroadcastSeqs;
-    for (auto s = r.begin(); s != r.end();)
-        s = outside(*s, windowSize) ? r.erase(s) : std::next(s);
+    for (auto seqs : {&orig.directSeqs, &orig.rebroadcastSeqs})
+        for (auto s = seqs->begin(); s != seqs->end();)
+            s = outside(*s, windowSize) ? seqs->erase(s) : std::next(s);
 }
 
 // Forget echoes of own seqNums that fell out of the window (called when ownSeq advances).
@@ -242,13 +242,7 @@ void Batman::slideEchoWindow()
 int Batman::receiveCount(const Ipv4Address& neighbor) const
 {
     auto o = originators.find(neighbor);
-    if (o == originators.end())
-        return 0;
-    auto n = o->second.neighbors.find(neighbor);
-    if (n == o->second.neighbors.end())
-        return 0;
-    const auto& m = n->second.tqBySeq;
-    return std::count_if(m.begin(), m.end(), [&](const auto& e) { return inWindow(e.first, o->second.curSeq); });
+    return o == originators.end() ? 0 : o->second.directSeqs.size();
 }
 
 // EQ: number of own OGMs echoed back by N within the window.
@@ -330,7 +324,9 @@ void Batman::processOgm(Packet *packet, const Ipv4Address& sender)
     }
     NeighborEntry& neigh = orig.neighbors[sender];
     neigh.lastSeen = orig.lastSeen = simTime();
-    neigh.tqBySeq[seq] = 0;  // counted in RQ before TQ_local is computed (sender == originator)
+    bool fromOrig = sender == origAddr;
+    if (fromOrig)
+        orig.directSeqs.insert(seq);
 
     // path TQ and the TQ to forward
     int tqLocal = computeLocalTq(sender);
@@ -343,7 +339,6 @@ void Batman::processOgm(Packet *packet, const Ipv4Address& sender)
     updateRoute(origAddr, orig);
 
     // rebroadcast once per seqNum, only from the originator itself or the best next hop
-    bool fromOrig = sender == origAddr;
     if (ogm->getTtl() > 1 && (fromOrig || sender == orig.bestNextHop) && orig.rebroadcastSeqs.insert(seq).second) {
         auto fwd = staticPtrCast<BatmanOgm>(ogm->dupShared());
         fwd->setDirectLink(fromOrig);
