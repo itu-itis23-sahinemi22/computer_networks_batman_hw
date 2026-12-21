@@ -102,7 +102,9 @@ class Batman : public RoutingProtocolBase, public UdpSocket::ICallback
     simtime_t randomJitter() { return uniform(0, ogmJitterPar->doubleValue()); }
     void dropOgm(int rule);
     void slideWindow(OriginatorEntry& orig);
-    void recordEcho(const Ipv4Address& neighbor, uint16_t seq);
+    void slideEchoWindow();
+    int receiveCount(const Ipv4Address& neighbor) const;
+    int echoCount(const Ipv4Address& neighbor) const;
 
     // ---- protocol logic (students implement) ----
     virtual void sendOwnOgm();                                                 // Q1.1
