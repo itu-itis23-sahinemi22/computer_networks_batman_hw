@@ -1,0 +1,17 @@
+metric,mean,ci95,runs
+average_tq A->D via B,165.79,13.72,10
+average_tq A->D via C1,170.33,12.41,10
+average_tq A->D via C2,32.03,6.91,10
+average_tq A->D via D,0.00,0.00,2
+average_tq B->D via A,136.29,17.76,8
+average_tq B->D via C1,172.83,12.19,10
+average_tq B->D via C2,228.86,5.09,10
+average_tq B->D via D,29.81,9.44,10
+path A-B-C2-D (% of time),38.66,21.07,10
+path A-C1-C2-D (% of time),61.34,21.07,10
+tq_local A->B,252.40,2.14,10
+tq_local A->C1,251.59,1.69,10
+tq_local B->C2,250.21,3.30,10
+tq_local B->D,96.57,29.31,10
+tq_local C1->C2,252.89,1.58,10
+tq_local C2->D,253.14,1.86,10
