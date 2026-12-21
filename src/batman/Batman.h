@@ -98,6 +98,12 @@ class Batman : public RoutingProtocolBase, public UdpSocket::ICallback
     static bool seqNewer(uint16_t a, uint16_t b) { return (int16_t)(a - b) > 0; }
     bool inWindow(uint16_t seq, uint16_t cur) const { int d = (int16_t)(cur - seq); return d >= 0 && d < windowSize; }
 
+    // helpers (ours)
+    simtime_t randomJitter() { return uniform(0, ogmJitterPar->doubleValue()); }
+    void dropOgm(int rule);
+    void slideWindow(OriginatorEntry& orig);
+    void recordEcho(const Ipv4Address& neighbor, uint16_t seq);
+
     // ---- protocol logic (students implement) ----
     virtual void sendOwnOgm();                                                 // Q1.1
     virtual void processOgm(Packet *packet, const Ipv4Address& sender);        // Q1.2

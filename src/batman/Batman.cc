@@ -186,9 +186,51 @@ void Batman::finish()
 // ============================================================================
 
 // Q1.1: build and broadcast the node's own OGM (use sendOgm()).
+// ownSeq always holds the seqNum of the latest own OGM.
 void Batman::sendOwnOgm()
 {
-    // TODO
+    ownSeq++;
+    Ipv4Address self = getSelfAddress();
+    auto ogm = makeShared<BatmanOgm>();
+    ogm->setVersion(4);
+    ogm->setTtl(ttl);
+    ogm->setSeqNum(ownSeq);
+    ogm->setOriginator(self);
+    ogm->setPrevSender(self);
+    ogm->setTq(TQ_MAX);
+    sendOgm(ogm, randomJitter());
+    emit(ogmSentSignal, 1L);
+}
+
+void Batman::dropOgm(int rule)
+{
+    EV_DETAIL << "OGM dropped by rule " << rule << endl;
+    emit(ogmDroppedSignal, (long)rule);
+}
+
+// Forget seqNums that fell out of the window of an originator.
+// tqBySeq keeps at least tqAverageWindow + 1 entries so averageTq() works for small windows.
+void Batman::slideWindow(OriginatorEntry& orig)
+{
+    int keep = std::max(windowSize, tqAverageWindow + 1);
+    auto outside = [&](uint16_t s, int span) { int d = (int16_t)(orig.curSeq - s); return d < 0 || d >= span; };
+    for (auto& it : orig.neighbors) {
+        auto& m = it.second.tqBySeq;
+        for (auto s = m.begin(); s != m.end();)
+            s = outside(s->first, keep) ? m.erase(s) : std::next(s);
+    }
+    auto& r = orig.rebroadcastSeqs;
+    for (auto s = r.begin(); s != r.end();)
+        s = outside(*s, windowSize) ? r.erase(s) : std::next(s);
+}
+
+// Store an own seqNum echoed back by a neighbor (for EQ), keeping only the window.
+void Batman::recordEcho(const Ipv4Address& neighbor, uint16_t seq)
+{
+    auto& echoes = echoSeqs[neighbor];
+    echoes.insert(seq);
+    for (auto s = echoes.begin(); s != echoes.end();)
+        s = inWindow(*s, ownSeq) ? std::next(s) : echoes.erase(s);
 }
 
 // Q1.3: TQ_local toward a direct neighbor from RQ and EQ (Q2.2: asymmetric penalty).
@@ -208,10 +250,74 @@ int Batman::averageTq(const OriginatorEntry& orig, const NeighborEntry& neigh) c
 
 // Q1.2: receive rules, window update, path TQ, route update, rebroadcast.
 // Emit ogmDropped with the rule number whenever an OGM is dropped.
+// Flow: drop rules 1-4 -> window update -> path TQ -> route update -> rebroadcast.
 void Batman::processOgm(Packet *packet, const Ipv4Address& sender)
 {
     const auto& ogm = packet->peekAtFront<BatmanOgm>();
-    // TODO
+    Ipv4Address self = getSelfAddress();
+    Ipv4Address origAddr = ogm->getOriginator();
+    uint16_t seq = ogm->getSeqNum();
+
+    // rule 1
+    if (ogm->getVersion() != 4 || sender == self) {
+        dropOgm(1);
+        return;
+    }
+    // rule 2: own OGM; an echo if the neighbor rebroadcast it straight from us
+    if (origAddr == self) {
+        if (ogm->getDirectLink() && ogm->getPrevSender() == self && inWindow(seq, ownSeq))
+            recordEcho(sender, seq);
+        dropOgm(2);
+        return;
+    }
+    // rule 3
+    if (ogm->getPrevSender() == self) {
+        dropOgm(3);
+        return;
+    }
+    // rule 4: older than the window, or the same seqNum again from this neighbor
+    auto found = originators.find(origAddr);
+    bool isNew = found == originators.end();
+    if (!isNew && found->second.hasSeq && !seqNewer(seq, found->second.curSeq)) {
+        const auto& o = found->second;
+        auto n = o.neighbors.find(sender);
+        if (!inWindow(seq, o.curSeq) || (n != o.neighbors.end() && n->second.tqBySeq.count(seq))) {
+            dropOgm(4);
+            return;
+        }
+    }
+
+    // window update
+    OriginatorEntry& orig = originators[origAddr];
+    if (isNew)
+        emit(originatorCountSignal, (long)originators.size());
+    if (!orig.hasSeq || seqNewer(seq, orig.curSeq)) {
+        orig.hasSeq = true;
+        orig.curSeq = seq;
+        slideWindow(orig);
+    }
+    NeighborEntry& neigh = orig.neighbors[sender];
+    neigh.lastSeen = orig.lastSeen = simTime();
+    neigh.tqBySeq[seq] = 0;  // counted in RQ before TQ_local is computed (sender == originator)
+
+    // path TQ and the TQ to forward
+    int tqPath = ogm->getTq() * computeLocalTq(sender) / TQ_MAX;
+    int tqFwd = tqPath * (TQ_MAX - hopPenalty) / TQ_MAX;
+    neigh.tqBySeq[seq] = tqPath;
+
+    updateRoute(origAddr, orig);
+
+    // rebroadcast once per seqNum, only from the originator itself or the best next hop
+    bool fromOrig = sender == origAddr;
+    if (ogm->getTtl() > 1 && (fromOrig || sender == orig.bestNextHop) && orig.rebroadcastSeqs.insert(seq).second) {
+        auto fwd = staticPtrCast<BatmanOgm>(ogm->dupShared());
+        fwd->setDirectLink(fromOrig);
+        fwd->setPrevSender(sender);
+        fwd->setTq(tqFwd);
+        fwd->setTtl(ogm->getTtl() - 1);
+        sendOgm(fwd, randomJitter());
+        emit(ogmForwardedSignal, 1L);
+    }
 }
 
 // Q1.4: select the best next hop (with hysteresis) and install/replace the /32 route.

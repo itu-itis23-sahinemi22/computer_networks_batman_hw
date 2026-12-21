@@ -6,6 +6,8 @@ src/Makefile
 *.so
 *.dll
 *.dylib
+*.dll.a
+*.def
 *.exe
 *.o
 
