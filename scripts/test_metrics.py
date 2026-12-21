@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/metrics.py (Issue #9)."""
+
+import sys
+import unittest
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import metrics
+
+
+class TestMetrics(unittest.TestCase):
+    def test_pdr_and_overhead(self):
+        meta = pd.DataFrame({
+            "run": ["r1"],
+            "numHosts": [10],
+            "effective_duration_s": [270.0],
+        })
+        scalars = pd.DataFrame([
+            {"run": "r1", "module": "Q3_Mesh.host[0].app[0]", "name": "packetSent:count", "value": 1000.0},
+            {"run": "r1", "module": "Q3_Mesh.host[1].app[0]", "name": "packetSent:count", "value": 1000.0},
+            {"run": "r1", "module": "Q3_Mesh.host[5].app[0]", "name": "packetReceived:count", "value": 800.0},
+            {"run": "r1", "module": "Q3_Mesh.host[6].app[0]", "name": "packetReceived:count", "value": 700.0},
+            {"run": "r1", "module": "Q3_Mesh.host[5].app[0]", "name": "packetReceived:sum(packetBytes)", "value": 409600.0},
+            {"run": "r1", "module": "Q3_Mesh.host[6].app[0]", "name": "packetReceived:sum(packetBytes)", "value": 358400.0},
+            {"run": "r1", "module": "Q3_Mesh.overheadMeter", "name": "routingControlBytes:sum", "value": 27000.0},
+            {"run": "r1", "module": "Q3_Mesh.overheadMeter", "name": "routingControlPackets:count", "value": 300.0},
+        ])
+        pdr_df = metrics.compute_pdr(meta, scalars)
+        self.assertAlmostEqual(pdr_df.loc["r1", "pdr"], 0.75)
+
+        oh_df = metrics.compute_overhead(meta, scalars)
+        self.assertAlmostEqual(oh_df.loc["r1", "overhead_bps"], 100.0)
+        self.assertAlmostEqual(oh_df.loc["r1", "overhead_bps_per_node"], 10.0)
+        self.assertAlmostEqual(oh_df.loc["r1", "norm_overhead"], 27000.0 / 768000.0)
+
+    def test_weighted_mean_delay(self):
+        meta = pd.DataFrame({"run": ["r1"]})
+        stats = pd.DataFrame([
+            {"run": "r1", "module": "Q3_Mesh.host[5].app[0]", "name": "endToEndDelay:histogram", "count": 1000.0, "mean": 0.010},
+            {"run": "r1", "module": "Q3_Mesh.host[6].app[0]", "name": "endToEndDelay:histogram", "count": 10.0, "mean": 0.500},
+        ])
+        res = metrics.compute_mean_delay(meta, stats)
+        expected_ms = ((1000.0 * 0.010 + 10.0 * 0.500) / 1010.0) * 1000.0
+        self.assertAlmostEqual(res.loc["r1"], expected_ms, places=6)
+
+    def test_convergence_time_state_sweep(self):
+        meta = pd.DataFrame({
+            "run": ["converged", "dip_then_converge", "incomplete"],
+            "network": ["Q1_Chain", "Q1_Chain", "Q1_Chain"],
+        })
+        rows = []
+        # Run 1: all 6 nodes reach 5 by t = 4.2
+        for i, t_done in enumerate([2.0, 2.5, 3.0, 3.5, 4.0, 4.2]):
+            rows.append({
+                "run": "converged",
+                "module": f"Q1_Chain.node[{i}].batman",
+                "name": "originatorCount:vector",
+                "times": np.array([1.0, t_done]),
+                "values": np.array([2.0, 5.0]),
+            })
+        # Run 2: node[0] hits 5 at 2.0, dips to 4 at 3.5, recovers at 6.0 while node[5] hits 5 at 4.5
+        rows.append({
+            "run": "dip_then_converge",
+            "module": "Q1_Chain.node[0].batman",
+            "name": "originatorCount:vector",
+            "times": np.array([2.0, 3.5, 6.0]),
+            "values": np.array([5.0, 4.0, 5.0]),
+        })
+        for i in range(1, 6):
+            rows.append({
+                "run": "dip_then_converge",
+                "module": f"Q1_Chain.node[{i}].batman",
+                "name": "originatorCount:vector",
+                "times": np.array([4.5]),
+                "values": np.array([5.0]),
+            })
+        # Run 3: only 5 nodes report -> 6th never converged -> NaN
+        for i in range(5):
+            rows.append({
+                "run": "incomplete",
+                "module": f"Q1_Chain.node[{i}].batman",
+                "name": "originatorCount:vector",
+                "times": np.array([2.0]),
+                "values": np.array([5.0]),
+            })
+
+        vecs = pd.DataFrame(rows)
+        res = metrics.compute_convergence_time(meta, vecs)
+        self.assertAlmostEqual(res.loc["converged"], 4.2)
+        self.assertAlmostEqual(res.loc["dip_then_converge"], 6.0)
+        self.assertTrue(np.isnan(res.loc["incomplete"]))
+
+    def test_recovery_time_edge_cases(self):
+        meta = pd.DataFrame({"run": ["r1"]})
+        pre = np.arange(110.0, 120.05, 0.1)
+
+        # Flow 0: unaffected (continues every 0.1s through 130s)
+        f0 = np.arange(110.0, 130.0, 0.1)
+        # Flow 1: affected, clean break at 120.0, recovers at 124.2 (recovery = 4.2s)
+        f1 = np.concatenate([pre, np.arange(124.2, 130.0, 0.1)])
+        # Flow 2: affected, 1 in-flight packet at 120.02, then blackout until 128.6 (recovery = 8.6s)
+        f2 = np.concatenate([pre, np.array([120.02]), np.arange(128.6, 135.0, 0.1)])
+        # Flow 3: affected, never recovers after 120.01
+        f3 = np.concatenate([pre, np.array([120.01])])
+        # Flow 4: already dead before 110s -> ignored
+        f4 = np.arange(30.0, 40.0, 0.1)
+
+        vecs = pd.DataFrame([
+            {"run": "r1", "module": f"Q3_Mesh.host[{5+i}].app[0]", "name": "endToEndDelay:vector", "times": arr, "values": np.full_like(arr, 0.01)}
+            for i, arr in enumerate([f0, f1, f2, f3, f4])
+        ])
+        res = metrics.compute_recovery_time(meta, vecs, failure_time=120.0)
+        self.assertEqual(res.loc["r1", "affected_flows"], 3.0)
+        self.assertEqual(res.loc["r1", "recovered_flows"], 2.0)
+        self.assertAlmostEqual(res.loc["r1", "recovery_time_s"], (4.2 + 8.6) / 2.0, places=5)
+        self.assertAlmostEqual(res.loc["r1", "recovery_time_max_s"], 8.6, places=5)
+
+    def test_route_changes_per_node_per_min(self):
+        meta = pd.DataFrame({
+            "run": ["bat", "dsdv", "aodv"],
+            "router": ["B.A.T.M.A.N.", "DSDV", "AODV"],
+            "numHosts": [10, 10, 10],
+            "effective_duration_s": [270.0, 270.0, 270.0],  # 4.5 min -> 45 node-min
+        })
+        scalars = pd.DataFrame([
+            {"run": "bat", "module": "Q3_Mesh.host[0].batman", "name": "routeChanged:count", "value": 45.0},
+            {"run": "bat", "module": "Q3_Mesh.host[1].batman", "name": "routeChanged:count", "value": 45.0},
+            {"run": "dsdv", "module": "Q3_Mesh.routeChangeMeter", "name": "routeTableChanges:count", "value": 900.0},
+            {"run": "dsdv", "module": "Q3_Mesh.routeChangeMeter", "name": "routeTableAdded:count", "value": 450.0},
+            {"run": "dsdv", "module": "Q3_Mesh.routeChangeMeter", "name": "routeTableModified:count", "value": 0.0},
+            {"run": "dsdv", "module": "Q3_Mesh.routeChangeMeter", "name": "routeTableDeleted:count", "value": 450.0},
+            {"run": "aodv", "module": "Q3_Mesh.routeChangeMeter", "name": "routeTableChanges:count", "value": 120.0},
+        ])
+        res = metrics.compute_route_changes(meta, scalars)
+        self.assertAlmostEqual(res.loc["bat", "route_changes_per_node_min"], 2.0)
+        self.assertAlmostEqual(res.loc["dsdv", "route_changes_per_node_min"], 20.0)
+        self.assertTrue(np.isnan(res.loc["aodv", "route_changes_per_node_min"]))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

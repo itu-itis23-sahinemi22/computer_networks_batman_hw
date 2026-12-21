@@ -1,0 +1,502 @@
+"""Per-run metric extraction functions for BLG 422E B.A.T.M.A.N. IV experiments (Issue #9).
+
+Each metric has a standalone function that accepts DataFrames loaded by `scave_loader.py`
+and returns a run-indexed DataFrame or Series. Column names stay consistent across Q1–Q3
+so downstream sweeps (#10, #12, #14, #15, #23) can merge and plot without glue code.
+"""
+
+from __future__ import annotations
+
+from typing import Dict, Optional
+
+import numpy as np
+import pandas as pd
+
+# Fallback node counts for fixed-topology networks where numHosts is not an itervar
+NETWORK_DEFAULT_NODES: Dict[str, int] = {
+    "Q1_Chain": 6,
+    "Q1_Diamond": 5,
+    "Q1_Grid": 25,
+    "Q2_Gateway": 8,
+    "Q2_Asymmetric": 3,
+}
+
+DELAY_STAT_NAMES = {
+    "endToEndDelay:histogram",
+    "endToEndDelay:stats",
+    "rcvdPkLifetime:stats",
+    "rcvdPkLifetime:histogram",
+}
+
+
+def infer_num_nodes(
+    meta_df: pd.DataFrame,
+    scalars_df: Optional[pd.DataFrame] = None,
+    vectors_df: Optional[pd.DataFrame] = None,
+) -> pd.Series:
+    """Infer the number of mesh/router nodes per run.
+
+    Priority:
+      1. `numHosts` column from iteration variables (Q3_Density).
+      2. Known static network size from `network` runattr (Q1_*, Q2_*).
+      3. Distinct router submodules in scalars/vectors (Q3_Mobility, Q3_Failure, Q3_OgmInterval).
+    """
+    runs = pd.Index(meta_df["run"], name="run")
+    result = pd.Series(np.nan, index=runs, dtype=float, name="num_nodes")
+
+    if "numHosts" in meta_df.columns:
+        nh = pd.to_numeric(meta_df.set_index("run")["numHosts"], errors="coerce")
+        result = result.fillna(nh.reindex(runs))
+
+    if "network" in meta_df.columns:
+        net_map = meta_df.set_index("run")["network"].map(NETWORK_DEFAULT_NODES).astype(float)
+        result = result.fillna(net_map.reindex(runs))
+
+    missing_runs = result[result.isna()].index
+    if len(missing_runs) > 0:
+        for df in (scalars_df, vectors_df):
+            if df is None or df.empty or "module" not in df.columns:
+                continue
+            sub = df[df["run"].isin(missing_runs)]
+            if sub.empty:
+                continue
+            extracted = sub["module"].str.extract(
+                r"^[^.]+\.(host\[\d+\]|node\[\d+\]|gw|A|B|C1|C2|D)(?:\.|$)",
+                expand=False,
+            )
+            valid = pd.DataFrame({"run": sub["run"], "node": extracted}).dropna()
+            if not valid.empty:
+                counts = valid.groupby("run")["node"].nunique().astype(float)
+                result = result.fillna(counts.reindex(runs))
+            missing_runs = result[result.isna()].index
+            if len(missing_runs) == 0:
+                break
+
+    return result
+
+
+# ---------------------------------------------------------------------------
+# 1. Packet Delivery Ratio (PDR)
+# ---------------------------------------------------------------------------
+def compute_pdr(meta_df: pd.DataFrame, scalars_df: pd.DataFrame) -> pd.DataFrame:
+    """Compute warm-up-excluded UDP PDR (received / sent packets) per run."""
+    runs = pd.Index(meta_df["run"], name="run")
+    out = pd.DataFrame(index=runs)
+
+    if scalars_df is None or scalars_df.empty:
+        for col in ("udp_sent_pkts", "udp_recv_pkts", "udp_recv_bytes", "pdr"):
+            out[col] = np.nan
+        return out
+
+    app_mask = scalars_df["module"].str.contains(r"\.app\[\d+\]$", regex=True, na=False)
+    app_sc = scalars_df[app_mask]
+
+    out["udp_sent_pkts"] = (
+        app_sc[app_sc["name"] == "packetSent:count"].groupby("run")["value"].sum()
+    )
+    out["udp_recv_pkts"] = (
+        app_sc[app_sc["name"] == "packetReceived:count"].groupby("run")["value"].sum()
+    )
+    out["udp_recv_bytes"] = (
+        app_sc[app_sc["name"] == "packetReceived:sum(packetBytes)"].groupby("run")["value"].sum()
+    )
+
+    out["pdr"] = np.where(
+        out["udp_sent_pkts"] > 0,
+        out["udp_recv_pkts"].fillna(0.0) / out["udp_sent_pkts"],
+        np.nan,
+    )
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 2. Mean End-to-End Delay
+# ---------------------------------------------------------------------------
+def compute_mean_delay(meta_df: pd.DataFrame, stats_df: pd.DataFrame) -> pd.Series:
+    """Compute packet-weighted mean end-to-end delay (ms) across all receiving apps."""
+    runs = pd.Index(meta_df["run"], name="run")
+    if stats_df is None or stats_df.empty:
+        return pd.Series(np.nan, index=runs, dtype=float, name="delay_ms")
+
+    delay_rows = stats_df[
+        stats_df["module"].str.contains(r"\.app\[\d+\]$", regex=True, na=False)
+        & stats_df["name"].isin(DELAY_STAT_NAMES)
+        & (stats_df["count"] > 0)
+        & stats_df["mean"].notna()
+    ].copy()
+
+    if delay_rows.empty:
+        return pd.Series(np.nan, index=runs, dtype=float, name="delay_ms")
+
+    delay_rows["weighted_sum"] = delay_rows["count"] * delay_rows["mean"]
+    agg = delay_rows.groupby("run").agg(
+        total_cnt=("count", "sum"),
+        total_wsum=("weighted_sum", "sum"),
+    )
+    delay_ms = np.where(
+        agg["total_cnt"] > 0,
+        (agg["total_wsum"] / agg["total_cnt"]) * 1000.0,
+        np.nan,
+    )
+    series = pd.Series(delay_ms, index=agg.index, name="delay_ms")
+    return series.reindex(runs)
+
+
+# ---------------------------------------------------------------------------
+# 3. Routing Control Overhead (B/s, B/s per node, and normalized overhead)
+# ---------------------------------------------------------------------------
+def compute_overhead(
+    meta_df: pd.DataFrame,
+    scalars_df: pd.DataFrame,
+    num_nodes: Optional[pd.Series] = None,
+) -> pd.DataFrame:
+    """Compute network-wide overhead (B/s), per-node overhead (B/s), and normalized overhead."""
+    runs = pd.Index(meta_df["run"], name="run")
+    out = pd.DataFrame(index=runs)
+
+    if scalars_df is None or scalars_df.empty:
+        for col in ("ctrl_bytes", "ctrl_pkts", "overhead_bps", "overhead_bps_per_node", "norm_overhead"):
+            out[col] = np.nan
+        return out
+
+    oh_mask = scalars_df["module"].str.endswith(".overheadMeter", na=False)
+    out["ctrl_bytes"] = (
+        scalars_df[oh_mask & (scalars_df["name"] == "routingControlBytes:sum")]
+        .groupby("run")["value"]
+        .sum()
+    )
+    out["ctrl_pkts"] = (
+        scalars_df[oh_mask & (scalars_df["name"] == "routingControlPackets:count")]
+        .groupby("run")["value"]
+        .sum()
+    )
+
+    app_mask = scalars_df["module"].str.contains(r"\.app\[\d+\]$", regex=True, na=False)
+    recv_bytes = (
+        scalars_df[app_mask & (scalars_df["name"] == "packetReceived:sum(packetBytes)")]
+        .groupby("run")["value"]
+        .sum()
+        .reindex(runs)
+    )
+
+    duration = meta_df.set_index("run")["effective_duration_s"].reindex(runs)
+    nodes = (
+        num_nodes.reindex(runs)
+        if num_nodes is not None
+        else infer_num_nodes(meta_df, scalars_df=scalars_df).reindex(runs)
+    )
+
+    out["overhead_bps"] = np.where(duration > 0, out["ctrl_bytes"] / duration, np.nan)
+    out["overhead_bps_per_node"] = np.where(
+        (duration > 0) & (nodes > 0),
+        out["overhead_bps"] / nodes,
+        np.nan,
+    )
+    out["norm_overhead"] = np.where(
+        recv_bytes > 0,
+        out["ctrl_bytes"] / recv_bytes,
+        np.nan,
+    )
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 4. Convergence Time (Q1_Chain)
+# ---------------------------------------------------------------------------
+def compute_convergence_time(
+    meta_df: pd.DataFrame,
+    vectors_df: Optional[pd.DataFrame],
+    num_nodes: Optional[pd.Series] = None,
+) -> pd.Series:
+    """First simulation time when ALL N nodes simultaneously have originatorCount >= N - 1."""
+    runs = pd.Index(meta_df["run"], name="run")
+    out = pd.Series(np.nan, index=runs, dtype=float, name="convergence_time_s")
+
+    if vectors_df is None or vectors_df.empty:
+        return out
+
+    nodes = (
+        num_nodes.reindex(runs)
+        if num_nodes is not None
+        else infer_num_nodes(meta_df, vectors_df=vectors_df).reindex(runs)
+    )
+
+    oc_df = vectors_df[vectors_df["name"] == "originatorCount:vector"]
+    if oc_df.empty:
+        return out
+
+    for run_id, grp in oc_df.groupby("run"):
+        if run_id not in out.index:
+            continue
+        n_val = nodes.loc[run_id]
+        if pd.isna(n_val) or int(n_val) < 2:
+            continue
+        n_nodes = int(n_val)
+        target = n_nodes - 1
+
+        # All N nodes must report originatorCount; otherwise at least one stays at 0
+        modules = grp["module"].unique()
+        if len(modules) < n_nodes:
+            continue
+
+        # Build chronological event stream across all nodes
+        events = []
+        for _, row in grp.iterrows():
+            times = row["times"]
+            vals = row["values"]
+            if len(times) == 0:
+                continue
+            mod = row["module"]
+            for t, v in zip(times, vals):
+                events.append((float(t), mod, float(v)))
+
+        if not events:
+            continue
+        events.sort(key=lambda x: x[0])
+
+        state: Dict[str, float] = {m: 0.0 for m in modules}
+        idx = 0
+        total_events = len(events)
+        while idx < total_events:
+            t_cur = events[idx][0]
+            while idx < total_events and events[idx][0] == t_cur:
+                _, mod, val = events[idx]
+                state[mod] = val
+                idx += 1
+            if sum(1 for v in state.values() if v >= target) >= n_nodes:
+                out.loc[run_id] = t_cur
+                break
+
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 5. Route Recovery Time (Q3_Failure)
+# ---------------------------------------------------------------------------
+def compute_recovery_time(
+    meta_df: pd.DataFrame,
+    vectors_df: Optional[pd.DataFrame],
+    failure_time: float = 120.0,
+    pre_window: float = 10.0,
+    min_pre_packets: int = 5,
+    gap_threshold: float = 0.5,
+    inflight_grace: float = 0.5,
+) -> pd.DataFrame:
+    """Compute route recovery time (s) after a node shutdown at `failure_time`.
+
+    A receiving flow is:
+      - Active before failure if it delivered >= `min_pre_packets` in [failure_time - pre_window, failure_time].
+      - Affected if, starting from its last pre-failure packet (allowing in-flight frames up to
+        `failure_time + inflight_grace`), it experiences a post-failure gap >= `gap_threshold`
+        or never delivers again.
+      - Recovered if a packet arrives after that gap; recovery time = t_resume - failure_time.
+    """
+    runs = pd.Index(meta_df["run"], name="run")
+    out = pd.DataFrame(index=runs)
+    out["recovery_time_s"] = np.nan
+    out["recovery_time_max_s"] = np.nan
+    out["affected_flows"] = np.nan
+    out["recovered_flows"] = np.nan
+
+    if vectors_df is None or vectors_df.empty:
+        return out
+
+    app_vecs = vectors_df[
+        vectors_df["module"].str.contains(r"\.app\[\d+\]$", regex=True, na=False)
+    ]
+    if app_vecs.empty:
+        return out
+
+    # Preference order for delivery timestamp vectors at sink apps
+    vec_priority = [
+        "endToEndDelay:vector",
+        "rcvdPkLifetime:vector",
+        "packetReceived:vector",
+        "packetReceived:vector(packetBytes)",
+    ]
+
+    for run_id, rgrp in app_vecs.groupby("run"):
+        if run_id not in out.index:
+            continue
+
+        affected = 0
+        recovered = 0
+        rec_times = []
+        has_any_sink = False
+
+        for _, mgrp in rgrp.groupby("module"):
+            chosen_times = None
+            for vname in vec_priority:
+                sub = mgrp[mgrp["name"] == vname]
+                if not sub.empty:
+                    chosen_times = np.concatenate([t for t in sub["times"] if len(t) > 0]) if any(len(t) > 0 for t in sub["times"]) else np.array([], dtype=float)
+                    break
+            if chosen_times is None:
+                continue
+
+            has_any_sink = True
+            if chosen_times.size == 0:
+                continue
+            times = np.sort(chosen_times)
+
+            pre = times[(times >= failure_time - pre_window) & (times <= failure_time)]
+            if pre.size < min_pre_packets:
+                continue
+
+            t_last_pre = float(pre[-1])
+            tail = times[times >= t_last_pre]
+
+            found_recovery = False
+            for i in range(tail.size - 1):
+                t_a = float(tail[i])
+                t_b = float(tail[i + 1])
+                if t_a > failure_time + inflight_grace:
+                    break
+                if (t_b - max(t_a, failure_time)) >= gap_threshold:
+                    affected += 1
+                    recovered += 1
+                    rec_times.append(t_b - failure_time)
+                    found_recovery = True
+                    break
+
+            if not found_recovery and float(tail[-1]) <= failure_time + inflight_grace:
+                # Active right before shutdown, then completely silent after grace period
+                affected += 1
+
+        if has_any_sink:
+            out.loc[run_id, "affected_flows"] = float(affected)
+            out.loc[run_id, "recovered_flows"] = float(recovered)
+            if rec_times:
+                out.loc[run_id, "recovery_time_s"] = float(np.mean(rec_times))
+                out.loc[run_id, "recovery_time_max_s"] = float(np.max(rec_times))
+
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 6. Route Changes per Node per Minute (B.A.T.M.A.N. and DSDV)
+# ---------------------------------------------------------------------------
+def compute_route_changes(
+    meta_df: pd.DataFrame,
+    scalars_df: pd.DataFrame,
+    num_nodes: Optional[pd.Series] = None,
+) -> pd.DataFrame:
+    """Compute route changes per node per minute for B.A.T.M.A.N. and DSDV.
+
+    - B.A.T.M.A.N.: sum of `routeChanged:count` across all `*.batman` modules.
+    - DSDV: `routeTableChanges:count` from `*.routeChangeMeter` (plus add/mod/del diagnostics).
+    - AODV: NaN (not requested by the assignment specification).
+    """
+    runs = pd.Index(meta_df["run"], name="run")
+    out = pd.DataFrame(index=runs)
+    for col in (
+        "route_changes_total",
+        "route_changes_per_node_min",
+        "route_table_added",
+        "route_table_modified",
+        "route_table_deleted",
+    ):
+        out[col] = np.nan
+
+    if scalars_df is None or scalars_df.empty:
+        return out
+
+    batman_rc = (
+        scalars_df[
+            scalars_df["module"].str.endswith(".batman", na=False)
+            & (scalars_df["name"] == "routeChanged:count")
+        ]
+        .groupby("run")["value"]
+        .sum()
+    )
+
+    rcm_mask = scalars_df["module"].str.endswith(".routeChangeMeter", na=False)
+    dsdv_total = (
+        scalars_df[rcm_mask & (scalars_df["name"] == "routeTableChanges:count")]
+        .groupby("run")["value"]
+        .sum()
+    )
+    dsdv_add = (
+        scalars_df[rcm_mask & (scalars_df["name"] == "routeTableAdded:count")]
+        .groupby("run")["value"]
+        .sum()
+    )
+    dsdv_mod = (
+        scalars_df[rcm_mask & (scalars_df["name"] == "routeTableModified:count")]
+        .groupby("run")["value"]
+        .sum()
+    )
+    dsdv_del = (
+        scalars_df[rcm_mask & (scalars_df["name"] == "routeTableDeleted:count")]
+        .groupby("run")["value"]
+        .sum()
+    )
+
+    meta_idx = meta_df.set_index("run")
+    nodes = (
+        num_nodes.reindex(runs)
+        if num_nodes is not None
+        else infer_num_nodes(meta_df, scalars_df=scalars_df).reindex(runs)
+    )
+    duration = meta_idx["effective_duration_s"].reindex(runs)
+    routers = meta_idx["router"] if "router" in meta_idx.columns else pd.Series(np.nan, index=runs)
+
+    for run_id in runs:
+        proto = str(routers.loc[run_id]) if pd.notna(routers.loc[run_id]) else ""
+        total_changes = np.nan
+
+        if proto == "DSDV":
+            if run_id in dsdv_total.index:
+                total_changes = float(dsdv_total.loc[run_id])
+            if run_id in dsdv_add.index:
+                out.loc[run_id, "route_table_added"] = float(dsdv_add.loc[run_id])
+            if run_id in dsdv_mod.index:
+                out.loc[run_id, "route_table_modified"] = float(dsdv_mod.loc[run_id])
+            if run_id in dsdv_del.index:
+                out.loc[run_id, "route_table_deleted"] = float(dsdv_del.loc[run_id])
+        elif proto == "AODV":
+            total_changes = np.nan
+        else:
+            # Explicit B.A.T.M.A.N. or B.A.T.M.A.N.-only configs (Q1_*, Q3_OgmInterval)
+            if run_id in batman_rc.index:
+                total_changes = float(batman_rc.loc[run_id])
+
+        out.loc[run_id, "route_changes_total"] = total_changes
+        n_val = nodes.loc[run_id]
+        dur_val = duration.loc[run_id]
+        if pd.notna(total_changes) and pd.notna(n_val) and n_val > 0 and pd.notna(dur_val) and dur_val > 0:
+            out.loc[run_id, "route_changes_per_node_min"] = total_changes / (n_val * (dur_val / 60.0))
+
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Combined Helper for analyze_config.py
+# ---------------------------------------------------------------------------
+def compute_all_metrics(
+    meta_df: pd.DataFrame,
+    scalars_df: pd.DataFrame,
+    stats_df: pd.DataFrame,
+    vectors_df: Optional[pd.DataFrame] = None,
+    failure_time: float = 120.0,
+) -> pd.DataFrame:
+    """Compute all applicable scalar and vector metrics for a configuration."""
+    out = meta_df.copy()
+    nodes = infer_num_nodes(meta_df, scalars_df=scalars_df, vectors_df=vectors_df)
+    out = out.merge(nodes, on="run", how="left")
+
+    pdr_df = compute_pdr(meta_df, scalars_df)
+    delay_s = compute_mean_delay(meta_df, stats_df)
+    oh_df = compute_overhead(meta_df, scalars_df, num_nodes=nodes)
+    rc_df = compute_route_changes(meta_df, scalars_df, num_nodes=nodes)
+
+    for part in (pdr_df, delay_s, oh_df, rc_df):
+        out = out.merge(part, on="run", how="left")
+
+    if vectors_df is not None and not vectors_df.empty:
+        conv_s = compute_convergence_time(meta_df, vectors_df, num_nodes=nodes)
+        rec_df = compute_recovery_time(meta_df, vectors_df, failure_time=failure_time)
+        out = out.merge(conv_s, on="run", how="left")
+        out = out.merge(rec_df, on="run", how="left")
+
+    return out

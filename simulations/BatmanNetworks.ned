@@ -1,5 +1,6 @@
 package batman_hw.simulations;
 
+import batman_hw.batman.RouteChangeMeter;
 import batman_hw.batman.BatmanRouter;
 import batman_hw.batman.ControlOverheadMeter;
 import inet.common.scenario.ScenarioManager;
@@ -99,4 +100,7 @@ network Q3_Mesh extends MeshBase
         string routerType = default("BatmanRouter");
     submodules:
         host[numHosts]: <routerType> like INetworkNode;
+        routeChangeMeter: RouteChangeMeter {
+            @display("p=50,330");
+        }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compute baseline per-run metrics, 95% CI summary CSVs, and CI plots for a config."""
+"""Compute per-run metrics, 95% CI summary CSVs, and CI plots for a config."""
 
 from __future__ import annotations
 
@@ -7,11 +7,11 @@ import argparse
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-import numpy as np
 import pandas as pd
 
+from metrics import compute_all_metrics
 from plot_style import plot_ci_bars, plot_ci_lines
-from scave_loader import load_scalars
+from scave_loader import load_scalars, load_vectors
 from stats_utils import summarize_ci
 
 X_AXIS_DEFAULTS: Dict[str, Tuple[str, Optional[str]]] = {
@@ -22,6 +22,16 @@ X_AXIS_DEFAULTS: Dict[str, Tuple[str, Optional[str]]] = {
     "Q1_Chain": ("ogmInterval", None),
     "Q1_Grid": ("ogmInterval", "windowSize"),
     "Q2_Asymmetric": ("asym", None),
+}
+
+CONFIG_DEFAULT_METRICS: Dict[str, List[str]] = {
+    "Q1_Chain": ["convergence_time_s", "overhead_bps_per_node"],
+    "Q1_Diamond": ["pdr", "delay_ms", "overhead_bps"],
+    "Q1_Grid": ["overhead_bps_per_node", "overhead_bps"],
+    "Q3_Density": ["pdr", "delay_ms", "overhead_bps", "norm_overhead", "route_changes_per_node_min"],
+    "Q3_Mobility": ["pdr", "delay_ms", "overhead_bps", "norm_overhead", "route_changes_per_node_min"],
+    "Q3_Failure": ["recovery_time_s", "pdr", "delay_ms", "overhead_bps", "norm_overhead", "route_changes_per_node_min"],
+    "Q3_OgmInterval": ["pdr", "delay_ms", "overhead_bps", "norm_overhead", "route_changes_per_node_min"],
 }
 
 AXIS_LABELS: Dict[str, str] = {
@@ -46,111 +56,35 @@ METRIC_META: Dict[str, Dict[str, object]] = {
         "ylabel": "Routing Control Overhead (B/s)",
         "ylim": (0.0, None),
     },
+    "overhead_bps_per_node": {
+        "ylabel": "Control Overhead per Node (B/s)",
+        "ylim": (0.0, None),
+    },
     "norm_overhead": {
         "ylabel": "Normalized Overhead (Ctrl B / Data B)",
+        "ylim": (0.0, None),
+    },
+    "route_changes_per_node_min": {
+        "ylabel": "Route Changes / Node / Min",
+        "ylim": (0.0, None),
+    },
+    "convergence_time_s": {
+        "ylabel": "Convergence Time (s)",
+        "ylim": (0.0, None),
+    },
+    "recovery_time_s": {
+        "ylabel": "Route Recovery Time (s)",
         "ylim": (0.0, None),
     },
 }
 
 
-def compute_baseline_metrics(
+def infer_axes(
+    config: str,
     meta_df: pd.DataFrame,
-    scalars_df: pd.DataFrame,
-    stats_df: pd.DataFrame,
-) -> pd.DataFrame:
-    """Extract warm-up-excluded UDP PDR, mean delay, and control overhead per run."""
-    out = meta_df.copy()
-
-    # 1. UDP application sent/received counts & bytes (@statistic -> warm-up excluded)
-    app_mask = scalars_df["module"].str.contains(r"\.app\[\d+\]$", regex=True, na=False)
-    app_sc = scalars_df[app_mask]
-
-    sent_cnt = (
-        app_sc[app_sc["name"] == "packetSent:count"]
-        .groupby("run")["value"]
-        .sum()
-        .rename("udp_sent_pkts")
-    )
-    recv_cnt = (
-        app_sc[app_sc["name"] == "packetReceived:count"]
-        .groupby("run")["value"]
-        .sum()
-        .rename("udp_recv_pkts")
-    )
-    recv_bytes = (
-        app_sc[app_sc["name"] == "packetReceived:sum(packetBytes)"]
-        .groupby("run")["value"]
-        .sum()
-        .rename("udp_recv_bytes")
-    )
-
-    # 2. Weighted mean end-to-end delay across all receiving apps
-    #    UdpSink records endToEndDelay:histogram; UdpBasicApp records rcvdPkLifetime:stats
-    delay_names = {
-        "endToEndDelay:histogram",
-        "endToEndDelay:stats",
-        "rcvdPkLifetime:stats",
-        "rcvdPkLifetime:histogram",
-    }
-    delay_rows = stats_df[
-        stats_df["module"].str.contains(r"\.app\[\d+\]$", regex=True, na=False)
-        & stats_df["name"].isin(delay_names)
-        & (stats_df["count"] > 0)
-        & stats_df["mean"].notna()
-    ].copy()
-    if not delay_rows.empty:
-        delay_rows["weighted_sum"] = delay_rows["count"] * delay_rows["mean"]
-        delay_agg = delay_rows.groupby("run").agg(
-            total_cnt=("count", "sum"),
-            total_wsum=("weighted_sum", "sum"),
-        )
-        delay_ms = np.where(
-            delay_agg["total_cnt"] > 0,
-            (delay_agg["total_wsum"] / delay_agg["total_cnt"]) * 1000.0,
-            np.nan,
-        )
-        delay_series = pd.Series(delay_ms, index=delay_agg.index, name="delay_ms")
-    else:
-        delay_series = pd.Series(dtype=float, name="delay_ms")
-
-    # 3. Routing control overhead from overheadMeter
-    oh_mask = scalars_df["module"].str.endswith(".overheadMeter", na=False)
-    ctrl_bytes = (
-        scalars_df[oh_mask & (scalars_df["name"] == "routingControlBytes:sum")]
-        .groupby("run")["value"]
-        .sum()
-        .rename("ctrl_bytes")
-    )
-    ctrl_pkts = (
-        scalars_df[oh_mask & (scalars_df["name"] == "routingControlPackets:count")]
-        .groupby("run")["value"]
-        .sum()
-        .rename("ctrl_pkts")
-    )
-
-    for s in (sent_cnt, recv_cnt, recv_bytes, delay_series, ctrl_bytes, ctrl_pkts):
-        out = out.merge(s, on="run", how="left")
-
-    # Derived metrics
-    out["pdr"] = np.where(
-        out["udp_sent_pkts"] > 0,
-        out["udp_recv_pkts"].fillna(0.0) / out["udp_sent_pkts"],
-        np.nan,
-    )
-    out["overhead_bps"] = np.where(
-        out["effective_duration_s"] > 0,
-        out["ctrl_bytes"] / out["effective_duration_s"],
-        np.nan,
-    )
-    out["norm_overhead"] = np.where(
-        out["udp_recv_bytes"] > 0,
-        out["ctrl_bytes"] / out["udp_recv_bytes"],
-        np.nan,
-    )
-    return out
-
-
-def infer_axes(config: str, meta_df: pd.DataFrame, x_override: Optional[str], hue_override: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+    x_override: Optional[str],
+    hue_override: Optional[str],
+) -> Tuple[Optional[str], Optional[str]]:
     if x_override:
         return x_override, hue_override
 
@@ -171,9 +105,11 @@ def infer_axes(config: str, meta_df: pd.DataFrame, x_override: Optional[str], hu
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Analyze OMNeT++ scalar CSV and generate 95% CI plots.")
+    parser = argparse.ArgumentParser(description="Analyze OMNeT++ scalar/vector CSVs and generate 95% CI plots.")
     parser.add_argument("-c", "--config", required=True, help="OMNeT++ configuration name (e.g. Q3_Density)")
     parser.add_argument("--scalars", type=Path, default=None, help="Path to <Config>_scalars.csv")
+    parser.add_argument("--vectors", type=Path, default=None, help="Optional path to <Config>_vectors.csv")
+    parser.add_argument("--failure-time", type=float, default=120.0, help="Shutdown time (s) for recovery metric")
     parser.add_argument("--summary-dir", type=Path, default=None, help="Directory for metrics & CI summary CSVs")
     parser.add_argument("--out-dir", type=Path, default=None, help="Output directory for PDF/PNG figures")
     parser.add_argument("--prefix", default="", help="Optional filename prefix for generated figures")
@@ -181,20 +117,41 @@ def main() -> None:
     parser.add_argument("--hue", dest="hue_col", default=None, help="Override grouping/legend variable")
     parser.add_argument(
         "--metrics",
-        default="pdr,delay_ms,overhead_bps,norm_overhead",
-        help="Comma-separated list of metrics to summarize and plot",
+        default=None,
+        help="Comma-separated list of metrics to summarize and plot (defaults per config)",
     )
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parent.parent
     scalars_csv = args.scalars or (repo_root / "simulations" / "results" / "csv" / f"{args.config}_scalars.csv")
+    default_vectors_csv = scalars_csv.parent / f"{args.config}_vectors.csv"
+    vectors_csv = args.vectors or (default_vectors_csv if default_vectors_csv.exists() else None)
+
     summary_dir = args.summary_dir or scalars_csv.parent
     out_dir = args.out_dir or (repo_root / "report" / "figures")
 
     meta_df, scalars_df, stats_df = load_scalars(scalars_csv)
-    per_run_df = compute_baseline_metrics(meta_df, scalars_df, stats_df)
+    vectors_df = None
+    if vectors_csv is not None and vectors_csv.exists():
+        _, vectors_df = load_vectors(vectors_csv)
+        print(f"Loaded vectors        : {vectors_csv}")
 
-    requested_metrics = [m.strip() for m in args.metrics.split(",") if m.strip()]
+    per_run_df = compute_all_metrics(
+        meta_df,
+        scalars_df,
+        stats_df,
+        vectors_df=vectors_df,
+        failure_time=args.failure_time,
+    )
+
+    if args.metrics:
+        requested_metrics = [m.strip() for m in args.metrics.split(",") if m.strip()]
+    else:
+        requested_metrics = CONFIG_DEFAULT_METRICS.get(
+            args.config,
+            ["pdr", "delay_ms", "overhead_bps", "norm_overhead", "route_changes_per_node_min"],
+        )
+
     available_metrics = [
         m for m in requested_metrics if m in per_run_df.columns and per_run_df[m].notna().any()
     ]
@@ -222,12 +179,10 @@ def main() -> None:
         print("No iteration variable found for x-axis; skipped plotting.")
         return
 
-    # Decide between line plot (numeric sweep with >1 x points) and bar plot (single point or categorical)
     x_unique = summary_df[x_col].dropna().unique()
     is_numeric_x = pd.api.types.is_numeric_dtype(summary_df[x_col]) and not pd.api.types.is_bool_dtype(summary_df[x_col])
     use_bars = (not is_numeric_x) or (len(x_unique) == 1 and hue_col is None)
 
-    # If only 1 x value exists but multiple protocols/hues exist, plot protocols as bars
     plot_x = x_col
     plot_hue = hue_col
     if len(x_unique) == 1 and hue_col is not None:

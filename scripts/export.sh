@@ -23,7 +23,7 @@ GLOB_PREFIX=""
 EXPORT_SCALARS=1
 EXPORT_VECTORS=0
 SCA_FILTER=""
-VEC_FILTER='name=~"originatorCount:vector" OR name=~"routeChanged:vector" OR name=~"routingControlBytes:vector" OR name=~"packetReceived:vector" OR name=~"packetSent:vector" OR name=~"endToEndDelay:vector" OR name=~"rcvdPkLifetime:vector" OR name=~"rtt:vector"'
+VEC_FILTER='name=~"originatorCount:vector" OR name=~"routeChanged:vector" OR name=~"routeTableChanges:vector" OR name=~"routingControlBytes:vector" OR name=~"packetReceived:vector*" OR name=~"packetSent:vector*" OR name=~"endToEndDelay:vector" OR name=~"rcvdPkLifetime:vector" OR name=~"rtt:vector"'
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
