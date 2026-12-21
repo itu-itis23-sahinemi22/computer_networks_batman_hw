@@ -258,7 +258,15 @@ int Batman::computeLocalTq(const Ipv4Address& neighbor)
 {
     int rq = receiveCount(neighbor);
     int eq = echoCount(neighbor);
-    return rq == 0 ? 0 : std::min(eq, rq) * TQ_MAX / rq;
+    int tq = rq == 0 ? 0 : std::min(eq, rq) * TQ_MAX / rq;
+    if (useAsymmetricPenalty) {
+        // TQ_asym = 255 - 255 * (W - RQ)^3 / W^3
+        int64_t w = windowSize, lost = w - rq;
+        int tqAsym = TQ_MAX - (int)(TQ_MAX * lost * lost * lost / (w * w * w));
+        tq = tq * tqAsym / TQ_MAX;
+    }
+    EV_DETAIL << "TQ_local to " << neighbor << ": rq=" << rq << " eq=" << eq << " tq=" << tq << endl;
+    return tq;
 }
 
 // Q1.3: path TQ of one (originator, neighbor) pair, averaged over the
