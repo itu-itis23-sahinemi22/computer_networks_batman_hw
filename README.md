@@ -2,7 +2,7 @@
 
 Tested with OMNeT++ 6.4.0 and INET 4.7.0.
 
-Group members: Emir Şahin, Deniz Kültür (group no: TODO)
+Group members: Emir Şahin, Deniz Kültür (group no: 47)
 
 ## Layout
 
