@@ -3,6 +3,7 @@ package batman_hw.simulations;
 import batman_hw.batman.RouteChangeMeter;
 import batman_hw.batman.BatmanRouter;
 import batman_hw.batman.ControlOverheadMeter;
+import batman_hw.batman.ForwardMeter;
 import inet.common.scenario.ScenarioManager;
 import inet.networklayer.configurator.ipv4.Ipv4NetworkConfigurator;
 import inet.node.contract.INetworkNode;
@@ -102,5 +103,8 @@ network Q3_Mesh extends MeshBase
         host[numHosts]: <routerType> like INetworkNode;
         routeChangeMeter: RouteChangeMeter {
             @display("p=50,330");
+        }
+        forwardMeter: ForwardMeter {
+            @display("p=50,400");
         }
 }
