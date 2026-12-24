@@ -114,6 +114,9 @@ def plot_ci_lines(
         hues = _ordered_hues(summary_df[hue_col].dropna().tolist())
         for idx, h in enumerate(hues):
             sub = summary_df[summary_df[hue_col] == h].sort_values(x_col)
+            sub = sub.dropna(subset=[mean_col])
+            if sub.empty:
+                continue
             yerr = sub[ci_col].fillna(0.0).to_numpy(dtype=float)
             if (sub[n_col] < 2).any():
                 single_seed_detected = True
@@ -130,20 +133,21 @@ def plot_ci_lines(
             )
         ax.legend(frameon=True, framealpha=0.9, edgecolor="0.8")
     else:
-        sub = summary_df.sort_values(x_col)
-        yerr = sub[ci_col].fillna(0.0).to_numpy(dtype=float)
-        if (sub[n_col] < 2).any():
-            single_seed_detected = True
-        style = FALLBACK_PALETTE[0]
-        ax.errorbar(
-            sub[x_col],
-            sub[mean_col],
-            yerr=yerr,
-            capsize=3,
-            elinewidth=0.95,
-            capthick=0.85,
-            **style,
-        )
+        sub = summary_df.sort_values(x_col).dropna(subset=[mean_col])
+        if not sub.empty:
+            yerr = sub[ci_col].fillna(0.0).to_numpy(dtype=float)
+            if (sub[n_col] < 2).any():
+                single_seed_detected = True
+            style = FALLBACK_PALETTE[0]
+            ax.errorbar(
+                sub[x_col],
+                sub[mean_col],
+                yerr=yerr,
+                capsize=3,
+                elinewidth=0.95,
+                capthick=0.85,
+                **style,
+            )
 
     x_vals = sorted(summary_df[x_col].dropna().unique().tolist())
     if len(x_vals) <= 8 and all(isinstance(v, (int, float, np.number)) for v in x_vals):
@@ -189,7 +193,9 @@ def plot_ci_bars(
     mean_col = f"{metric}_mean"
     ci_col = f"{metric}_ci95"
 
-    sub = summary_df.copy()
+    sub = summary_df.dropna(subset=[mean_col]).copy()
+    if sub.empty:
+        return save_figure(plt.figure(figsize=figsize), out_base)
     labels = _ordered_hues(sub[x_col].tolist())
     sub = sub.set_index(x_col).loc[labels].reset_index()
 
