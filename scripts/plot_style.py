@@ -187,8 +187,12 @@ def plot_ci_bars(
     title: Optional[str] = None,
     ylim: Optional[Tuple[Optional[float], Optional[float]]] = None,
     figsize: Tuple[float, float] = IEEE_SINGLE_COL,
+    points: Optional[pd.DataFrame] = None,
 ) -> Tuple[Path, Path]:
-    """Plot categorical mean +/- 95% CI bar chart and save PDF + PNG."""
+    """Plot categorical mean +/- 95% CI bar chart and save PDF + PNG.
+
+    `points` = optional per-run table: draws each run as a dot and shows n in the tick label.
+    """
     apply_ieee_style()
     mean_col = f"{metric}_mean"
     ci_col = f"{metric}_ci95"
@@ -215,8 +219,14 @@ def plot_ci_bars(
         linewidth=0.6,
         error_kw={"elinewidth": 0.95, "capthick": 0.85},
     )
+    tick_labels = [str(lbl) for lbl in labels]
+    if points is not None:
+        for i, lbl in enumerate(labels):
+            vals = np.sort(points.loc[points[x_col] == lbl, metric].dropna())
+            ax.scatter(i + np.linspace(-0.15, 0.15, vals.size), vals, s=7, color="0.15", alpha=0.6, linewidths=0, zorder=3)
+            tick_labels[i] += f"\n(n = {vals.size})"
     ax.set_xticks(x_pos)
-    ax.set_xticklabels([str(lbl) for lbl in labels])
+    ax.set_xticklabels(tick_labels)
     ax.set_xlabel(xlabel or x_col)
     ax.set_ylabel(ylabel or metric)
     if title:

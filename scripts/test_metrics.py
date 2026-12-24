@@ -122,16 +122,36 @@ class TestMetrics(unittest.TestCase):
         f3 = np.concatenate([pre, np.array([120.01])])
         # Flow 4: already dead before 110s -> ignored
         f4 = np.arange(30.0, 40.0, 0.1)
+        # Flow 5: outage starts at 119.0, before the failure -> ignored
+        f5 = np.concatenate([np.arange(110.0, 119.0, 0.1), np.arange(130.0, 135.0, 0.1)])
 
         vecs = pd.DataFrame([
             {"run": "r1", "module": f"Q3_Mesh.host[{5+i}].app[0]", "name": "endToEndDelay:vector", "times": arr, "values": np.full_like(arr, 0.01)}
-            for i, arr in enumerate([f0, f1, f2, f3, f4])
+            for i, arr in enumerate([f0, f1, f2, f3, f4, f5])
         ])
         res = metrics.compute_recovery_time(meta, vecs, failure_time=120.0)
         self.assertEqual(res.loc["r1", "affected_flows"], 3.0)
         self.assertEqual(res.loc["r1", "recovered_flows"], 2.0)
         self.assertAlmostEqual(res.loc["r1", "recovery_time_s"], (4.2 + 8.6) / 2.0, places=5)
         self.assertAlmostEqual(res.loc["r1", "recovery_time_max_s"], 8.6, places=5)
+
+    def test_recovery_time_ignores_baseline_outages(self):
+        pre = np.arange(110.0, 120.05, 0.1)
+        broken = np.concatenate([pre, np.arange(123.0, 130.0, 0.1)])
+        steady = np.arange(110.0, 130.0, 0.1)
+
+        def flows(run, arrays):
+            return pd.DataFrame([
+                {"run": run, "module": f"Q3_Mesh.host[{5+i}].app[0]", "name": "endToEndDelay:vector",
+                 "times": a, "values": np.full_like(a, 0.01)} for i, a in enumerate(arrays)])
+
+        meta = pd.DataFrame({"run": ["f"], "router": ["AODV"], "repetition": [0]})
+        base_meta = pd.DataFrame({"run": ["b"], "router": ["AODV"], "repetition": [0]})
+        # Flow 0 breaks only in the failure run, flow 1 breaks in both
+        res = metrics.compute_recovery_time(
+            meta, flows("f", [broken, broken]), baseline=(base_meta, flows("b", [steady, broken])))
+        self.assertEqual(res.loc["f", "affected_flows"], 1.0)
+        self.assertAlmostEqual(res.loc["f", "recovery_time_s"], 3.0, places=5)
 
     def test_route_changes_per_node_per_min(self):
         meta = pd.DataFrame({
