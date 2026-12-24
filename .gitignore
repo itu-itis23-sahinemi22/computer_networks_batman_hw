@@ -11,7 +11,7 @@ src/Makefile
 *.exe
 *.o
 
-# simulation results (representative runs are copied to submission/ by hand)
+# simulation results (scripts/package.sh adds the representative runs to the archive)
 results/
 *.anf.bak
 

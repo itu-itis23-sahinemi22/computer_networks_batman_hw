@@ -17,7 +17,7 @@ src/batman/ForwardMeter          records numForwarded of every node as a scalar
 simulations/BatmanNetworks.ned   Q1_Chain, Q1_Diamond, Q1_Grid, Q2_Gateway, Q2_Asymmetric, Q3_Mesh
 simulations/omnetpp.ini          all configurations
 scripts/                         run, export, analysis and plot scripts
-report/figures, report/notes     generated plots and the notes with all numbers
+report/figures                   generated plots, tables and Qtenv screenshots
 ```
 
 ## Import into the IDE
@@ -48,14 +48,46 @@ plots to `report/figures/`. Add `-r 0` to try a single run first.
 | Configuration | Runs | Command |
 |---|---:|---|
 | `Q1_Chain` | 30 | `scripts/pipeline.sh -c Q1_Chain --vectors` |
-| `Q1_Diamond` | 10 | see `report/notes/q1_experiments.md` (needs the detail log) |
+| `Q1_Diamond` | 10 | see below, needs the detail log |
 | `Q1_Grid` | 90 | `scripts/pipeline.sh -c Q1_Grid --vectors` |
 | `Q2_Gateway` | 10 | `scripts/run.sh -c Q2_Gateway` |
-| `Q2_Asymmetric` | 20 | see `report/notes/q2_asymmetric.md` (needs the detail log) |
+| `Q2_Asymmetric` | 20 | see below, needs the detail log |
 | `Q3_Density` | 120 | `scripts/pipeline.sh -c Q3_Density` |
 | `Q3_Mobility` | 120 | `scripts/pipeline.sh -c Q3_Mobility` |
-| `Q3_FailureBaseline`, `Q3_Failure` | 90 + 90 | see `report/notes/q3_failure.md` |
+| `Q3_FailureBaseline`, `Q3_Failure` | 90 + 90 | see below |
 | `Q3_OgmInterval` | 40 | `scripts/pipeline.sh -c Q3_OgmInterval` |
-| `Q3_OgmSpeed` | 120 | see `report/notes/q3_ogm_interval.md` (its plots also use `Q3_OgmInterval`) |
+| `Q3_OgmSpeed` | 120 | see below, its plots also use `Q3_OgmInterval` |
+
+`Q1_Diamond` and `Q2_Asymmetric`: the tables are built from the log.
+
+```
+LOG="--cmdenv-express-mode=false --cmdenv-redirect-output=true --**.batman.cmdenv-log-level=detail --**.cmdenv-log-level=off"
+scripts/run.sh -c Q1_Diamond -- $LOG
+scripts/pipeline.sh -c Q1_Diamond --skip-run
+python3 scripts/q1_diamond.py
+scripts/run.sh -c Q2_Asymmetric -- $LOG
+python3 scripts/q2_asymmetric.py
+```
+
+`Q3_Failure`: `busiest_relay.py` prints the relay list that is already set in `omnetpp.ini`.
+
+```
+scripts/run.sh -c Q3_FailureBaseline
+scripts/export.sh Q3_FailureBaseline --vectors
+python3 scripts/busiest_relay.py
+scripts/run.sh -c Q3_Failure
+scripts/export.sh Q3_Failure --vectors
+python3 scripts/analyze_config.py -c Q3_Failure \
+    --baseline-vectors simulations/results/csv/Q3_FailureBaseline_vectors.csv
+```
+
+`Q3_OgmSpeed`:
+
+```
+scripts/run.sh -c Q3_OgmInterval
+scripts/run.sh -c Q3_OgmSpeed
+scripts/export.sh Q3_OgmSpeed --glob 'Q3_Ogm*'
+python3 scripts/analyze_config.py -c Q3_OgmSpeed
+```
 
 `python3 scripts/test_metrics.py` tests the metric code.
