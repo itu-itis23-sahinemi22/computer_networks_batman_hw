@@ -131,7 +131,9 @@ def plot_ci_lines(
                 capthick=0.85,
                 **style,
             )
-        ax.legend(frameon=True, framealpha=0.9, edgecolor="0.8")
+        # more than 3 entries would cover the data, so the legend goes above the axes
+        place = {"loc": "lower center", "bbox_to_anchor": (0.5, 1.0), "ncol": 2} if len(hues) > 3 else {}
+        ax.legend(frameon=True, framealpha=0.9, edgecolor="0.8", **place)
     else:
         sub = summary_df.sort_values(x_col).dropna(subset=[mean_col])
         if not sub.empty:
