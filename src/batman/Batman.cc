@@ -190,6 +190,7 @@ void Batman::finish()
 void Batman::sendOwnOgm()
 {
     ownSeq++;
+    slideEchoWindow();
     Ipv4Address self = getSelfAddress();
     auto ogm = makeShared<BatmanOgm>();
     ogm->setVersion(4);
@@ -224,28 +225,57 @@ void Batman::slideWindow(OriginatorEntry& orig)
         s = outside(*s, windowSize) ? r.erase(s) : std::next(s);
 }
 
-// Store an own seqNum echoed back by a neighbor (for EQ), keeping only the window.
-void Batman::recordEcho(const Ipv4Address& neighbor, uint16_t seq)
+// Forget echoes of own seqNums that fell out of the window (called when ownSeq advances).
+void Batman::slideEchoWindow()
 {
-    auto& echoes = echoSeqs[neighbor];
-    echoes.insert(seq);
-    for (auto s = echoes.begin(); s != echoes.end();)
-        s = inWindow(*s, ownSeq) ? std::next(s) : echoes.erase(s);
+    for (auto it = echoSeqs.begin(); it != echoSeqs.end();) {
+        auto& echoes = it->second;
+        for (auto s = echoes.begin(); s != echoes.end();)
+            s = inWindow(*s, ownSeq) ? std::next(s) : echoes.erase(s);
+        it = echoes.empty() ? echoSeqs.erase(it) : std::next(it);
+    }
+}
+
+// RQ: number of N's own OGMs received directly from N within the window.
+int Batman::receiveCount(const Ipv4Address& neighbor) const
+{
+    auto o = originators.find(neighbor);
+    if (o == originators.end())
+        return 0;
+    auto n = o->second.neighbors.find(neighbor);
+    if (n == o->second.neighbors.end())
+        return 0;
+    const auto& m = n->second.tqBySeq;
+    return std::count_if(m.begin(), m.end(), [&](const auto& e) { return inWindow(e.first, o->second.curSeq); });
+}
+
+// EQ: number of own OGMs echoed back by N within the window.
+int Batman::echoCount(const Ipv4Address& neighbor) const
+{
+    auto e = echoSeqs.find(neighbor);
+    return e == echoSeqs.end() ? 0 : e->second.size();
 }
 
 // Q1.3: TQ_local toward a direct neighbor from RQ and EQ (Q2.2: asymmetric penalty).
+// TQ_local = min(1, EQ/RQ) * 255, or 0 if RQ = 0
 int Batman::computeLocalTq(const Ipv4Address& neighbor)
 {
-    // TODO
-    return 0;
+    int rq = receiveCount(neighbor);
+    int eq = echoCount(neighbor);
+    return rq == 0 ? 0 : std::min(eq, rq) * TQ_MAX / rq;
 }
 
 // Q1.3: path TQ of one (originator, neighbor) pair, averaged over the
 // tqAverageWindow sequence numbers before the newest one (missing = 0).
 int Batman::averageTq(const OriginatorEntry& orig, const NeighborEntry& neigh) const
 {
-    // TODO
-    return 0;
+    int sum = 0;
+    for (int i = 1; i <= tqAverageWindow; i++) {
+        auto it = neigh.tqBySeq.find((uint16_t)(orig.curSeq - i));
+        if (it != neigh.tqBySeq.end())
+            sum += it->second;
+    }
+    return sum / tqAverageWindow;
 }
 
 // Q1.2: receive rules, window update, path TQ, route update, rebroadcast.
@@ -266,7 +296,7 @@ void Batman::processOgm(Packet *packet, const Ipv4Address& sender)
     // rule 2: own OGM; an echo if the neighbor rebroadcast it straight from us
     if (origAddr == self) {
         if (ogm->getDirectLink() && ogm->getPrevSender() == self && inWindow(seq, ownSeq))
-            recordEcho(sender, seq);
+            echoSeqs[sender].insert(seq);
         dropOgm(2);
         return;
     }
@@ -301,9 +331,12 @@ void Batman::processOgm(Packet *packet, const Ipv4Address& sender)
     neigh.tqBySeq[seq] = 0;  // counted in RQ before TQ_local is computed (sender == originator)
 
     // path TQ and the TQ to forward
-    int tqPath = ogm->getTq() * computeLocalTq(sender) / TQ_MAX;
+    int tqLocal = computeLocalTq(sender);
+    int tqPath = ogm->getTq() * tqLocal / TQ_MAX;
     int tqFwd = tqPath * (TQ_MAX - hopPenalty) / TQ_MAX;
     neigh.tqBySeq[seq] = tqPath;
+    EV_DETAIL << "TQ to " << origAddr << " via " << sender << ": seq=" << seq << " local=" << tqLocal
+              << " path=" << tqPath << " avg=" << averageTq(orig, neigh) << endl;
 
     updateRoute(origAddr, orig);
 
