@@ -354,22 +354,86 @@ void Batman::processOgm(Packet *packet, const Ipv4Address& sender)
 }
 
 // Q1.4: select the best next hop (with hysteresis) and install/replace the /32 route.
+// The first route, or one whose next hop was purged, is chosen without hysteresis.
 void Batman::updateRoute(const Ipv4Address& origAddr, OriginatorEntry& orig)
 {
-    // TODO
+    Ipv4Address best;
+    int bestAvg = 0;
+    for (const auto& it : orig.neighbors) {
+        int avg = averageTq(orig, it.second);
+        if (avg > bestAvg) {
+            best = it.first;
+            bestAvg = avg;
+        }
+    }
+
+    auto current = orig.neighbors.find(orig.bestNextHop);
+    if (current != orig.neighbors.end()) {
+        orig.bestTq = averageTq(orig, current->second);
+        if (bestAvg <= orig.bestTq || bestAvg - orig.bestTq < tqHysteresis)
+            return;
+    }
+    if (best.isUnspecified()) {
+        removeRoutes(orig);
+        return;
+    }
+
+    bool isNew = orig.route == nullptr;
+    orig.bestNextHop = best;
+    orig.bestTq = bestAvg;
+    if (isNew) {
+        orig.route = new Ipv4Route();
+        orig.route->setDestination(origAddr);
+        orig.route->setNetmask(Ipv4Address::ALLONES_ADDRESS);
+        orig.route->setGateway(best);
+        orig.route->setInterface(interface);
+        orig.route->setSourceType(IRoute::MANET);
+        routingTable->addRoute(orig.route);
+    }
+    else
+        orig.route->setGateway(best);
+    EV_INFO << "Route to " << origAddr << (isNew ? " added via " : " changed to ") << best << ", tq=" << bestAvg << endl;
+    emit(routeChangedSignal, isNew ? 0L : 1L);
+    installHnaRoutes(orig);
 }
 
 // Q1.4: remove all routes (host route and HNA routes) of an originator.
 void Batman::removeRoutes(OriginatorEntry& orig)
 {
-    // TODO
+    for (auto route : orig.hnaRoutes)
+        routingTable->deleteRoute(route);
+    orig.hnaRoutes.clear();
+    if (orig.route) {
+        routingTable->deleteRoute(orig.route);
+        orig.route = nullptr;
+        emit(routeChangedSignal, 2L);
+    }
+    orig.bestNextHop = Ipv4Address();
+    orig.bestTq = 0;
 }
 
 // Q1.4: called every purgeInterval; drop originators and neighbors not heard
 // for originatorTimeout.
 void Batman::purgeOriginators()
 {
-    // TODO
+    auto expired = [&](simtime_t lastSeen) { return simTime() - lastSeen > originatorTimeout; };
+    size_t oldCount = originators.size();
+    for (auto it = originators.begin(); it != originators.end();) {
+        OriginatorEntry& orig = it->second;
+        if (expired(orig.lastSeen)) {
+            EV_INFO << "Originator " << it->first << " timed out" << endl;
+            removeRoutes(orig);
+            it = originators.erase(it);
+            continue;
+        }
+        for (auto n = orig.neighbors.begin(); n != orig.neighbors.end();)
+            n = expired(n->second.lastSeen) ? orig.neighbors.erase(n) : std::next(n);
+        if (orig.route && !orig.neighbors.count(orig.bestNextHop))
+            updateRoute(it->first, orig);  // the next hop was purged
+        ++it;
+    }
+    if (originators.size() != oldCount)
+        emit(originatorCountSignal, (long)originators.size());
 }
 
 // Q2.1: install one network route per announced prefix of this originator.

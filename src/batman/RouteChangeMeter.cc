@@ -21,6 +21,11 @@ class RouteChangeMeter : public cSimpleModule, public cListener
         sys->subscribe(routeDeletedSignal, this);
     }
 
+    using cListener::receiveSignal;
+
+    // Batman's own routeChanged signal (a number) shares its name with INET's; ignore it.
+    virtual void receiveSignal(cComponent *source, simsignal_t id, intval_t value, cObject *details) override {}
+
     virtual void receiveSignal(cComponent *source, simsignal_t id, cObject *obj, cObject *details) override
     {
         if (dynamic_cast<IIpv4RoutingTable *>(source) == nullptr)
