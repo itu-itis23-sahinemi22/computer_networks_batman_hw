@@ -8,14 +8,16 @@
 
 \subsection{Host Network Announcement Through a Gateway}
 \label{sec:q2-hna}
-% Implementation: hnaPrefixes parsing, hnaPrefix[] / hnaPrefixLength[] on own OGMs, chunkLength
-% +5 B per entry, installHnaRoutes() via best next hop toward the announcer, removal on timeout.
-% Must report: routing table of node[4] (3 hops from gw), ping node[0] -> lanHost[0], and what
-% happens to the ping when gw shuts down at t = 60 s.
-\todo{HNA implementation and results (Deniz, \#19)}
+
+In \texttt{Q2\_Gateway}, seven mesh routers (\texttt{node[0..6]}, spaced 120\,m apart along $y=500$\,m) form a linear chain ending at a gateway router \texttt{gw} ($x=940$\,m). The gateway carries a second, wired interface (\texttt{eth0}) linked through a 100\,Mbps Ethernet switch to a \texttt{10.1.0.0/24} LAN containing \texttt{lanHost[0]} and \texttt{lanHost[1]}. Mesh interfaces receive \texttt{10.0.0.x/24} addresses with \param{addStaticRoutes = false} and \param{netmaskRoutes = ""}, so mesh nodes hold no static routes to the LAN. Static routes exist only in the provided configuration on \texttt{gw} (toward its local LAN) and on \texttt{lanHost[*]} (pointing \texttt{10.0.0.0/24} back through \texttt{gw}).
+
+\subsubsection{Implementation}
+During \texttt{initialize()}, each \batman{} instance parses its \param{hnaPrefixes} parameter (comma- or space-separated CIDR strings, set to \texttt{"10.1.0.0/24"} on \texttt{gw}), validates prefix lengths in $[0,32]$, and stores normalized $(\text{prefix}, \text{length})$ pairs in \texttt{ownHna}. In \texttt{sendOwnOgm()}, any node with a non-empty \texttt{ownHna} populates the \texttt{hnaPrefix[]} and \texttt{hnaPrefixLength[]} arrays of its own \texttt{BatmanOgm} and increases \texttt{chunkLength} by 5\,B per entry (4\,B IPv4 address plus 1\,B prefix length). Because \texttt{processOgm()} forwards OGMs via \texttt{ogm->dupShared()}, HNA entries propagate unchanged across the mesh. Inspecting \texttt{controlBytesSent} confirms the packet sizing: ordinary OGMs occupy 48\,B ($20\,\text{B OGM} + 8\,\text{B UDP} + 20\,\text{B IPv4}$), whereas \texttt{gw}'s own and rebroadcast OGMs occupy 53\,B (+5\,B; verified as 58\,B when two prefixes are configured).
+
+When a node receives a newer sequence number from an originator in \texttt{processOgm()}, it extracts and deduplicates the announced prefixes into \texttt{orig.hna}. Whenever \texttt{orig.bestNextHop} changes in \texttt{updateRoute()}---or \texttt{orig.hna} changes while a valid next hop already exists---\texttt{installHnaRoutes(orig)} deletes any stale entries in \texttt{orig.hnaRoutes} and installs one \texttt{IRoute::MANET} network route per prefix (excluding entries present in \texttt{ownHna}) through \texttt{orig.bestNextHop} on \texttt{wlan0}, with netmask \texttt{makeNetmask(prefixLen)} and metric $255 - \texttt{orig.bestTq}$. When an originator times out after \param{originatorTimeout} (10\,s) and \texttt{purgeOriginators()} executes on \texttt{purgeTimer} (\param{purgeInterval} = 1\,s), \texttt{removeRoutes(orig)} deletes both the \texttt{/32} originator route and every associated HNA route in \texttt{orig.hnaRoutes}.
 
 \begin{table}[!t]
-\caption{Routing Table of \texttt{node[4]} Before the Gateway Shutdown}
+\caption{Routing Table of \texttt{node[4]} (3 Hops From \texttt{gw}) at $t=55$\,s Before Shutdown (Seed 0, All Routes on \texttt{wlan0})}
 \label{tab:hna-rt}
 \centering
 \footnotesize
@@ -23,7 +25,14 @@
 \hline
 \textbf{Destination} & \textbf{Gateway} & \textbf{Origin} \\
 \hline
-\todo{} & \todo{} & \todo{} \\
+\texttt{10.0.0.1/32} & \texttt{10.0.0.4} (\texttt{node[3]}) & MANET (\texttt{node[0]}) \\
+\texttt{10.0.0.2/32} & \texttt{10.0.0.4} (\texttt{node[3]}) & MANET (\texttt{node[1]}) \\
+\texttt{10.0.0.3/32} & \texttt{10.0.0.4} (\texttt{node[3]}) & MANET (\texttt{node[2]}) \\
+\texttt{10.0.0.4/32} & \texttt{10.0.0.4} (\texttt{node[3]}) & MANET (\texttt{node[3]}) \\
+\texttt{10.0.0.6/32} & \texttt{10.0.0.6} (\texttt{node[5]}) & MANET (\texttt{node[5]}) \\
+\texttt{10.0.0.7/32} & \texttt{10.0.0.6} (\texttt{node[5]}) & MANET (\texttt{node[6]}) \\
+\texttt{10.0.0.8/32} & \texttt{10.0.0.6} (\texttt{node[5]}) & MANET (\texttt{gw}) \\
+\texttt{10.1.0.0/24} & \texttt{10.0.0.6} (\texttt{node[5]}) & MANET HNA (\texttt{gw}) \\
 \hline
 \end{tabular}
 \end{table}
@@ -31,9 +40,21 @@
 \begin{figure}[!t]
 \centering
 \plot{\columnwidth}{Q2_Gateway_ping_timeline.pdf}
-\caption{Ping from \texttt{node[0]} to \texttt{lanHost[0]}; \texttt{gw} shuts down at $t=60$\,s.}
+\caption{Ping RTT and reply delivery from \texttt{node[0]} to \texttt{lanHost[0]} across 10 seeds (mean with 95\% CI); \texttt{gw} shuts down at $t=60$\,s and its HNA route is purged at $70.30 \pm 0.35$\,s.}
 \label{fig:hna-ping}
 \end{figure}
+
+\subsubsection{Routing Table of \texttt{node[4]}}
+Table~\ref{tab:hna-rt} lists the IPv4 routing table of \texttt{node[4]} (\texttt{10.0.0.5}, 3 hops from \texttt{gw} along \texttt{node[4]}$\rightarrow$\texttt{node[5]}$\rightarrow$\texttt{node[6]}$\rightarrow$\texttt{gw}) in representative run~0 at $t=55$\,s. Alongside the seven \texttt{/32} MANET host routes to the other mesh nodes (netmask \texttt{255.255.255.255}), \texttt{node[4]} holds the dynamically learned \texttt{10.1.0.0/24} network route (netmask \texttt{255.255.255.0}) pointing to \texttt{10.0.0.6} (\texttt{node[5]}), matching its best next hop toward \texttt{gw}. Across all 10 seeds, \texttt{node[4]} installs \texttt{10.1.0.0/24} at $3.18 \pm 0.46$\,s, while \texttt{node[0]} (7 hops from \texttt{gw}) installs it at $8.75 \pm 1.64$\,s. After \texttt{gw} expires (checked at $t=80$\,s), both \texttt{10.0.0.8/32} and \texttt{10.1.0.0/24} are absent in all 10 seeds, leaving only the six \texttt{/32} routes to \texttt{node[0..3]} and \texttt{node[5..6]}.
+
+\subsubsection{Ping Results and Gateway Shutdown Behavior}
+In \texttt{Q2\_Gateway}, \texttt{node[0]} sends ICMP echo requests to \texttt{lanHost[0]} every 1\,s from $t=20$\,s to $t=100$\,s (81 probes per run), and \texttt{ScenarioManager} shuts down \texttt{gw} at $t=60$\,s. Figure~\ref{fig:hna-ping} plots the resulting RTT and delivery timeline (mean $\pm$ 95\% CI over 10 seeds):
+\begin{itemize}
+  \item \emph{Before shutdown ($20 \le t < 60$\,s):} All $40.0 \pm 0.0$ echo requests are answered (100\% delivery), with the last reply arriving at $59.005 \pm 0.000$\,s. The overall mean RTT is $4.83 \pm 0.03$\,ms; the first probe at $t=20$\,s takes $\approx 8.1$\,ms because of initial ARP resolution along the multi-hop path, after which RTT stabilizes near $4.7$\,ms.
+  \item \emph{At and after shutdown ($t \ge 60$\,s):} None of the remaining $41.0 \pm 0.0$ probes receive replies (0\% delivery), giving an aggregate ping loss rate of $50.62 \pm 0.00\%$ ($41/81$).
+\end{itemize}
+
+Post-shutdown loss unfolds in two distinct phases. During the \emph{stale-route phase} ($60\,\text{s} \le t < 70.3\,\text{s}$), \texttt{gw} stops forwarding immediately at $t=60$\,s, so replies stop right after the $t=59$\,s probe; nevertheless, mesh routers still keep \texttt{gw}'s originator entry and \texttt{10.1.0.0/24} HNA route, so echo requests continue traversing the wireless chain until they fail at the dead gateway. During the \emph{route-removed phase} ($t \ge 70.3$\,s), \param{originatorTimeout} (10\,s) elapses since \texttt{gw}'s final OGM just before $t=60$\,s, and the next \param{purgeInterval} (1\,s) tick invokes \texttt{purgeOriginators()} and \texttt{removeRoutes()}. Both \texttt{10.0.0.8/32} and \texttt{10.1.0.0/24} are purged at $70.10 \pm 0.23$\,s on \texttt{node[4]} and $70.30 \pm 0.35$\,s on \texttt{node[0]}. Thereafter, \texttt{node[0]} lacks a route to \texttt{10.1.0.0/24} and drops subsequent pings locally without transmitting them across the mesh.
 
 \subsection{Asymmetric Links}
 \label{sec:q2-asym}
