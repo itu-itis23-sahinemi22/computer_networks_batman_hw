@@ -19,6 +19,7 @@ X_AXIS_DEFAULTS: Dict[str, Tuple[str, Optional[str]]] = {
     "Q3_Density": ("numHosts", "router"),
     "Q3_Mobility": ("maxSpeed", "router"),
     "Q3_OgmInterval": ("ogmInterval", None),
+    "Q3_OgmSpeed": ("ogmInterval", "maxSpeed"),
     "Q3_Failure": ("router", None),
     "Q1_Chain": ("ogmInterval", None),
     "Q1_Grid": ("ogmInterval", "windowSize"),
@@ -33,6 +34,13 @@ CONFIG_DEFAULT_METRICS: Dict[str, List[str]] = {
     "Q3_Mobility": ["pdr", "delay_ms", "overhead_bps", "norm_overhead", "route_changes_per_node_min"],
     "Q3_Failure": ["recovery_time_s", "pdr", "delay_ms", "overhead_bps", "norm_overhead", "route_changes_per_node_min"],
     "Q3_OgmInterval": ["pdr", "delay_ms", "overhead_bps", "norm_overhead", "route_changes_per_node_min"],
+}
+
+CONFIG_DEFAULT_METRICS["Q3_OgmSpeed"] = CONFIG_DEFAULT_METRICS["Q3_OgmInterval"]
+
+# Iteration variables that are fixed (not recorded) in a config merged into the same export
+MISSING_ITERVARS: Dict[str, Dict[str, float]] = {
+    "Q3_OgmSpeed": {"maxSpeed": 5},  # Q3_OgmInterval runs
 }
 
 AXIS_LABELS: Dict[str, str] = {
@@ -210,6 +218,8 @@ def main() -> None:
         merged_runs = len(meta_df) - before_runs
         if merged_runs > 0:
             print(f"Merged 0 m/s runs     : {merged_runs} from {density_csv}")
+    for col, value in MISSING_ITERVARS.get(args.config, {}).items():
+        meta_df[col] = pd.to_numeric(meta_df[col].fillna(value), downcast="integer")
     vectors_df = None
     if vectors_csv is not None and vectors_csv.exists():
         _, vectors_df = load_vectors(vectors_csv)
