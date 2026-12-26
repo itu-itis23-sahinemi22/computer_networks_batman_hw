@@ -1,0 +1,84 @@
+% ============================================================================
+% III. Q1 CORE IMPLEMENTATION (45 pts)  Owner: Emir (#18)    Budget: ~2.5-3 pages
+% ============================================================================
+% Facts and numbers: report/notes/q1_experiments.md. 10 seeds per configuration, mean +/- 95% CI.
+% Must answer: why TQ and hop count choose different paths in Q1_Diamond; how ogmInterval and
+% windowSize trade convergence / reaction time against overhead.
+\section{Q1: Core Protocol Evaluation}
+\label{sec:q1}
+
+\subsection{Verification in Qtenv}
+\label{sec:q1-qtenv}
+% Screenshots required by the assignment: network in Qtenv, routing table of one node.
+\todo{describe the screenshots (Emir, \#18)}
+
+\begin{figure}[!t]
+\centering
+\subfloat[Q1\_Grid network]{\plot{0.48\columnwidth}{Qtenv_Q1_Grid_network.png}\label{fig:qtenv-grid}}
+\hfil
+\subfloat[Routing table of one node]{\plot{0.48\columnwidth}{Qtenv_Q1_Grid_routing_table.png}\label{fig:qtenv-rt}}
+\caption{Qtenv screenshots of the Q1\_Grid scenario.}
+\label{fig:qtenv}
+\end{figure}
+
+\subsection{Q1\_Chain: Convergence Time}
+\label{sec:q1-chain}
+% 6 nodes, 100 m apart, ogmInterval in {0.5, 1, 2} s. Define convergence time ("all routes
+% exist"); explain why it takes several OGM intervals (newest seqNum skipped, echo needed).
+\todo{Chain results (Emir, \#18)}
+
+\begin{figure}[!t]
+\centering
+\subfloat[Convergence time]{\plot{0.48\columnwidth}{Q1_Chain_route_convergence_time_s.pdf}\label{fig:chain-conv}}
+\hfil
+\subfloat[Overhead per node]{\plot{0.48\columnwidth}{Q1_Chain_overhead_bps_per_node.pdf}\label{fig:chain-ovh}}
+\caption{Q1\_Chain versus \param{ogmInterval} (10 seeds, 95\% CI).}
+\label{fig:chain}
+\end{figure}
+
+\subsection{Q1\_Diamond: TQ Versus Hop Count}
+\label{sec:q1-diamond}
+% Chosen path and TQ values, path RIP would choose, delivery ratio and delay of A -> D.
+% Explain why TQ and hop count disagree. Source: Q1_Diamond_tq_paths.csv, q1_experiments.md.
+\todo{Diamond results and explanation (Emir, \#18)}
+
+\begin{table}[!t]
+\caption{Q1\_Diamond: Path Choice and TQ Values Toward D}
+\label{tab:diamond}
+\centering
+\footnotesize
+\begin{tabular}{|l|c|}
+\hline
+\textbf{Quantity} & \textbf{Mean $\pm$ 95\% CI} \\
+\hline
+Share of time on A--C1--C2--D & \todo{} \\
+Share of time on A--B--C2--D  & \todo{} \\
+Share of time on A--B--D (RIP choice) & \todo{} \\
+$\TQlocal$ B$\rightarrow$D (220 m) & \todo{} \\
+Average TQ at A via C1 / via B & \todo{} \\
+A$\rightarrow$D delivery ratio & \todo{} \\
+A$\rightarrow$D mean delay & \todo{} \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Q1\_Grid: Overhead Versus ogmInterval and windowSize}
+\label{sec:q1-grid}
+% 5x5 grid, ogmInterval in {0.5, 1, 2} s, windowSize in {16, 64, 128}. Overhead (B/s per node),
+% upper bound 25 * 48 B / ogmInterval; state the 60 s window-fill limit.
+\todo{Grid results (Emir, \#18)}
+
+\begin{figure}[!t]
+\centering
+\subfloat[Overhead per node]{\plot{0.48\columnwidth}{Q1_Grid_overhead_bps_per_node.pdf}\label{fig:grid-ovh}}
+\hfil
+\subfloat[Route changes per node per minute]{\plot{0.48\columnwidth}{Q1_Grid_route_changes_per_node_min.pdf}\label{fig:grid-rc}}
+\caption{Q1\_Grid versus \param{ogmInterval} and \param{windowSize} (10 seeds, 95\% CI).}
+\label{fig:grid}
+\end{figure}
+
+\subsection{Trade-off Between Convergence, Reaction Time and Overhead}
+\label{sec:q1-tradeoff}
+% Required answer: ogmInterval vs convergence/reaction/overhead; windowSize vs stability and
+% reaction; originatorTimeout independent of both.
+\todo{trade-off discussion (Emir, \#18)}

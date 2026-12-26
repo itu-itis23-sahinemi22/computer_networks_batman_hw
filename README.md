@@ -18,6 +18,7 @@ simulations/BatmanNetworks.ned   Q1_Chain, Q1_Diamond, Q1_Grid, Q2_Gateway, Q2_A
 simulations/omnetpp.ini          all configurations
 scripts/                         run, export, analysis and plot scripts
 report/figures                   generated plots, tables and Qtenv screenshots
+report/main.tex, sections/       report sources (IEEE journal template), see report/README.md
 ```
 
 ## Import into the IDE

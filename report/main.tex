@@ -1,0 +1,83 @@
+% BLG 422E Computer Networks, 2026-2027 Project report (Group 47)
+% Based on the official IEEE journal template on Overleaf (IEEEtran, journal mode):
+% https://www.overleaf.com/latex/templates/ieee-journal-paper-template/jbbbdkztwxrd
+%
+% Length: 8-15 pages (assignment). Page budget per section: see report/README.md.
+% Before submission: no \todo left (grep -n "todo" report/sections/*.tex), \finaltrue below.
+
+\documentclass[journal]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage[caption=false,font=footnotesize]{subfig}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+
+% ---------------------------------------------------------------- helpers
+% \finaltrue hides every \todo note (set it only when the text is complete).
+\newif\iffinal
+\finalfalse
+\newcommand{\todo}[1]{\iffinal\else{\color{red}\footnotesize[TODO: #1]}\fi}
+
+% \plot{<width>}{<file in figures/>}: includes the figure, or a framed placeholder if the file
+% does not exist yet, so the skeleton always compiles.
+\newcommand{\plot}[2]{%
+  \IfFileExists{figures/#2}%
+    {\includegraphics[width=#1]{#2}}%
+    {\framebox[#1]{\rule{0pt}{2.5cm}\footnotesize\color{red}missing: \texttt{\detokenize{#2}}}}}
+
+% Quantities used throughout the report
+\newcommand{\TQ}{\mathrm{TQ}}
+\newcommand{\TQmax}{\TQ_{\max}}
+\newcommand{\TQlocal}{\TQ_{\mathrm{local}}}
+\newcommand{\TQpath}{\TQ_{\mathrm{path}}}
+\newcommand{\TQfwd}{\TQ_{\mathrm{fwd}}}
+\newcommand{\TQasym}{\TQ_{\mathrm{asym}}}
+\newcommand{\batman}{B.A.T.M.A.N.}
+\newcommand{\param}[1]{\texttt{#1}}
+
+\begin{document}
+
+\title{Implementation and Evaluation of \batman{} IV\\as a Layer-3 Routing Daemon in OMNeT++/INET}
+
+\author{Emir~\c{S}ahin and Deniz~K\"{u}lt\"{u}r%
+\thanks{BLG 422E Computer Networks, Istanbul Technical University, Fall 2026, Group 47.}%
+\thanks{E.~\c{S}ahin (student no.\ \todo{number}, sahinemi22@itu.edu.tr) and
+D.~K\"{u}lt\"{u}r (student no.\ \todo{number}, kultur22@itu.edu.tr).}}
+
+\markboth{BLG 422E Computer Networks Project, Group 47, December 2026}%
+{\c{S}ahin and K\"{u}lt\"{u}r: \batman{} IV in OMNeT++/INET}
+
+\maketitle
+
+\begin{abstract}
+% Owner: shared (#20), written last. About 150-200 words, one paragraph:
+%   what was built (layer-3 B.A.T.M.A.N. IV in OMNeT++ 6.4.0 / INET 4.7.0, OGMs over UDP 4305,
+%   /32 MANET routes), the two extensions (HNA gateway, asymmetric penalty), the comparison
+%   against AODV and DSDV (density, speed, failure, ogmInterval) and the 2-3 key numbers.
+\todo{abstract, written last (shared, \#20)}
+\end{abstract}
+
+\begin{IEEEkeywords}
+\batman{}, wireless mesh networks, proactive routing, link quality, AODV, DSDV, OMNeT++, INET.
+\end{IEEEkeywords}
+
+\input{sections/introduction}
+\input{sections/design}
+\input{sections/q1_core}
+\input{sections/q2_extensions}
+\input{sections/q3_comparison}
+\input{sections/conclusion}
+\input{sections/contribution}
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

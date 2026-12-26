@@ -1,0 +1,71 @@
+% ============================================================================
+% IV. Q2 EXTENSIONS (20 pts)            Budget: ~1.5-2 pages
+%   Q2.1 HNA gateway: Deniz (#19)   facts: report/notes/q2_gateway.md
+%   Q2.2 Asymmetric:  Emir  (#18)   facts: report/notes/q2_asymmetric.md
+% ============================================================================
+\section{Q2: Extensions}
+\label{sec:q2}
+
+\subsection{Host Network Announcement Through a Gateway}
+\label{sec:q2-hna}
+% Implementation: hnaPrefixes parsing, hnaPrefix[] / hnaPrefixLength[] on own OGMs, chunkLength
+% +5 B per entry, installHnaRoutes() via best next hop toward the announcer, removal on timeout.
+% Must report: routing table of node[4] (3 hops from gw), ping node[0] -> lanHost[0], and what
+% happens to the ping when gw shuts down at t = 60 s.
+\todo{HNA implementation and results (Deniz, \#19)}
+
+\begin{table}[!t]
+\caption{Routing Table of \texttt{node[4]} Before the Gateway Shutdown}
+\label{tab:hna-rt}
+\centering
+\footnotesize
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Destination} & \textbf{Gateway} & \textbf{Origin} \\
+\hline
+\todo{} & \todo{} & \todo{} \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\plot{\columnwidth}{Q2_Gateway_ping_timeline.pdf}
+\caption{Ping from \texttt{node[0]} to \texttt{lanHost[0]}; \texttt{gw} shuts down at $t=60$\,s.}
+\label{fig:hna-ping}
+\end{figure}
+
+\subsection{Asymmetric Links}
+\label{sec:q2-asym}
+% Penalty (4)-(5), enabled with useAsymmetricPenalty. Must report: TQ_local of node[0]<->node[1]
+% in both directions with penalty on/off; route node[0] -> node[1] in both runs; why EQ/RQ rates
+% node[0] -> node[1] as good; which mechanism keeps the route off the direct link without the
+% penalty.
+\todo{asymmetric penalty and results (Emir, \#18)}
+
+\begin{equation}
+  \TQasym = \TQmax - \frac{\TQmax\cdot(W-r)^3}{W^3}
+  \label{eq:tqasym}
+\end{equation}
+\begin{equation}
+  \TQlocal' = \frac{\TQlocal\cdot\TQasym}{\TQmax}
+  \label{eq:tqlocal-asym}
+\end{equation}
+
+\begin{table}[!t]
+\caption{Q2\_Asymmetric: $\TQlocal$ of the \texttt{node[0]}--\texttt{node[1]} Link and the Chosen Route}
+\label{tab:asym}
+\centering
+\footnotesize
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Direction} & \textbf{Penalty} & \textbf{$\TQlocal$} & \textbf{Route 0$\rightarrow$1} \\
+\hline
+\multirow{2}{*}{node[0]$\rightarrow$node[1]} & off & \todo{} & \todo{} \\
+                                             & on  & \todo{} & \todo{} \\
+\hline
+\multirow{2}{*}{node[1]$\rightarrow$node[0]} & off & \todo{} & -- \\
+                                             & on  & \todo{} & -- \\
+\hline
+\end{tabular}
+\end{table}
