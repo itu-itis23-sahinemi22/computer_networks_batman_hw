@@ -1,0 +1,52 @@
+% ============================================================================
+% I. INTRODUCTION                       Owner: Deniz (#17)   Budget: ~1 page
+% ============================================================================
+% The report text is written by the members in their own words; it is checked with
+% iThenticate/Turnitin for AI-generated text and plagiarism. The comments below are an
+% outline only (what to cover and which sources support it), not text to paste.
+\section{Introduction}
+\label{sec:intro}
+
+% Outline (~0.5 page):
+%  1. Context: wireless multi-hop mesh / MANET routing; links are lossy and change over time.
+%  2. Problem with hop count: a short path may contain a lossy link (cite RIP [rip] and ETX [etx]).
+%  3. B.A.T.M.A.N. IV idea: proactive, no node knows the full topology, each node only learns
+%     the best next hop toward every originator from OGM flooding [batman-draft], [batman-iv].
+%  4. Scope of this project: layer-3 (batmand-style) design, OGMs over UDP port 4305, routes in
+%     the IPv4 routing table; batman-adv (layer 2) is out of scope. OMNeT++ 6.4.0 [omnetpp],
+%     INET 4.7.0 [inet].
+%  5. Contributions (itemize): Q1 core protocol + Chain/Diamond/Grid experiments; Q2.1 HNA
+%     through a gateway; Q2.2 asymmetric link penalty; Q3 comparison with AODV [aodv] and
+%     DSDV [dsdv] over density, speed, node failure and ogmInterval sweeps.
+%  6. Paper organization: one sentence per section (Sec. II ... Sec. VI).
+% Start the first paragraph with \IEEEPARstart{W}{ireless} (IEEEtran journal style).
+\todo{introduction text (Deniz, \#17): context, hop-count problem \cite{rip,etx}, \batman{} idea
+\cite{batman-draft,batman-iv}, scope \cite{omnetpp,inet}, contributions (AODV \cite{aodv}, DSDV \cite{dsdv}),
+organization}
+
+\subsection{Background: \batman{} IV}
+\label{sec:background}
+
+% Outline (~0.5 page). Keep the notation of the assignment; the equations below are final.
+%  - OGM fields (BatmanPacket.msg): version, directLink, unidirectional, ttl, 16-bit seqNum,
+%    originator, prevSender, tq, hnaPrefix[] / hnaPrefixLength[]; 20 B + 5 B per HNA entry.
+%  - Every node sends an OGM every ogmInterval (+ jitter); neighbors rebroadcast, so OGMs flood.
+%  - Sliding window of windowSize seqNums per (originator, neighbor); 16-bit wrap-around.
+%  - RQ / EQ definitions, why EQ = RQ * TQ, then (1) with TQ_max = 255.
+%  - Path TQ and hop penalty, (2) and (3).
+%  - Route choice: highest path TQ averaged over the tqAverageWindow seqNums before the newest
+%    one, missing = 0, newest skipped; tqHysteresis; contrast with RIP.
+\todo{background text (Deniz, \#17): OGM, sliding window, RQ/EQ, path TQ, route choice}
+
+\begin{equation}
+  \TQlocal(N) = \min\!\left(1, \frac{\mathrm{EQ}(N)}{\mathrm{RQ}(N)}\right)\cdot\TQmax
+  \label{eq:tqlocal}
+\end{equation}
+\begin{equation}
+  \TQpath = \frac{\TQ_{\mathrm{OGM}}\cdot\TQlocal(N)}{\TQmax}
+  \label{eq:tqpath}
+\end{equation}
+\begin{equation}
+  \TQfwd = \frac{\TQpath\cdot(\TQmax - \param{hopPenalty})}{\TQmax}
+  \label{eq:tqfwd}
+\end{equation}

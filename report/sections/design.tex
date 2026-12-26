@@ -1,0 +1,75 @@
+% ============================================================================
+% II. DESIGN                            Owner: Emir (#18)    Budget: ~1.5-2 pages
+% ============================================================================
+% Required by the assignment: data structures for originators, neighbors and windows, and how
+% the forwarding rules map to the code. Facts: report/notes/design.md.
+\section{Design and Implementation}
+\label{sec:design}
+
+\todo{section intro (Emir, \#18): files, class \texttt{Batman}, OMNeT++/INET module placement}
+
+\subsection{Module Structure}
+\label{sec:design-module}
+% BatmanRouter = AdhocHost + batman submodule (like AodvRouter); UDP socket on 4305; lifecycle;
+% timers (ogmTimer, purgeTimer, pendingSends with BatmanDelayedSend). Optional block diagram.
+\todo{module structure (Emir, \#18)}
+
+\subsection{Data Structures}
+\label{sec:design-data}
+% Explain why windows are sets of seqNums, why RQ lives in the originator entry, why EQ has its
+% own map, size of tqBySeq = max(windowSize, tqAverageWindow + 1). See design.md.
+\todo{data structure text (Emir, \#18)}
+
+\begin{table}[!t]
+\caption{Protocol State Kept by Each Node}
+\label{tab:data-structures}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.25cm}|>{\raggedright\arraybackslash}p{2.75cm}|>{\raggedright\arraybackslash}p{2.8cm}|}
+\hline
+\textbf{Member} & \textbf{Key $\rightarrow$ value} & \textbf{Purpose} \\
+\hline
+\texttt{originators}      & originator $\rightarrow$ \texttt{OriginatorEntry} & \todo{} \\
+\texttt{curSeq}           & newest seqNum            & \todo{} \\
+\texttt{neighbors}        & neighbor $\rightarrow$ \texttt{NeighborEntry} & \todo{} \\
+\texttt{tqBySeq}          & seqNum $\rightarrow$ path TQ & \todo{} \\
+\texttt{directSeqs}       & set of seqNums           & \todo{} \\
+\texttt{echoSeqs}         & neighbor $\rightarrow$ own seqNums & \todo{} \\
+\texttt{rebroadcastSeqs}  & set of seqNums           & \todo{} \\
+\texttt{bestNextHop}, \texttt{route} & --            & \todo{} \\
+\texttt{hna}, \texttt{hnaRoutes} & prefixes, routes  & \todo{} \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Receive and Forward Rules}
+\label{sec:design-rules}
+% Map Q1.2 rules 1-4 to processOgm(); dropOgm(rule) emits ogmDropped; order after the rules
+% (window, RQ, TQ, updateRoute, rebroadcast); rebroadcast condition; one copy per seqNum (our
+% addition, justify it); jitter via sendOgm().
+\todo{rule mapping text (Emir, \#18)}
+
+\begin{table}[!t]
+\caption{Mapping of the Drop Rules (Q1.2) to \texttt{processOgm()}}
+\label{tab:rules}
+\centering
+\footnotesize
+\begin{tabular}{|c|>{\raggedright\arraybackslash}p{3.4cm}|>{\raggedright\arraybackslash}p{3.2cm}|}
+\hline
+\textbf{Rule} & \textbf{Condition in the code} & \textbf{Side effect} \\
+\hline
+1 & \texttt{version != 4} or sender is self & \todo{} \\
+2 & originator is self                       & \todo{echo counting} \\
+3 & \texttt{prevSender} is self              & \todo{} \\
+4 & seqNum outside the window or duplicate   & \todo{} \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Link Quality and Route Selection}
+\label{sec:design-tq}
+% computeLocalTq(), averageTq(), integer arithmetic on 0..255, seqNewer()/inWindow() modular
+% comparisons, updateRoute() with tqHysteresis, purgeOriginators() every purgeInterval,
+% originatorTimeout, routeChanged values 0/1/2, lifecycle (ownSeq not reset).
+\todo{TQ computation and route selection (Emir, \#18)}

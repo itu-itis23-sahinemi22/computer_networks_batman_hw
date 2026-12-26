@@ -1,0 +1,145 @@
+% ============================================================================
+% V. Q3 COMPARATIVE EVALUATION (25 pts) Budget: ~3.5-4 pages
+%   Setup, density, mobility, discussion 1-2, DSDV deviations: Deniz (#19)
+%       facts: report/notes/q3_density_mobility.md, q3_discussion.md, q3_aodv_dsdv_baseline.md
+%   Node failure + discussion 3, ogmInterval sweep + discussion 4: Emir (#18)
+%       facts: report/notes/q3_failure.md, q3_ogm_interval.md
+% Every plot shows the mean with 95% CI (plots without CIs lose half of their points).
+% ============================================================================
+\section{Q3: Comparison With AODV and DSDV}
+\label{sec:q3}
+
+\subsection{Common Setup and Metrics}
+\label{sec:q3-setup}
+% Only the router type changes between runs; same seeds. Define PDR, delay, overhead (from
+% overheadMeter), normalized overhead, recovery time, route changes per node per minute (DSDV via
+% routeAdded/routeChanged/routeDeleted). State the analysis pipeline and the CI method.
+\todo{setup and metric definitions (Deniz, \#19)}
+
+\begin{table}[!t]
+\caption{Common Q3 Simulation Setup (Network \texttt{Q3\_Mesh})}
+\label{tab:q3-setup}
+\centering
+\footnotesize
+\begin{tabular}{|l|>{\raggedright\arraybackslash}p{4.8cm}|}
+\hline
+\textbf{Parameter} & \textbf{Value} \\
+\hline
+Area            & 600\,m $\times$ 600\,m \\
+PHY/MAC         & IEEE 802.11g ad hoc, 6\,Mbps, 20\,mW, log-normal shadowing \\
+Traffic         & 5 UDP CBR flows \texttt{host[i]}$\rightarrow$\texttt{host[i+5]}, 512\,B every 100\,ms \\
+Duration        & 300\,s, first 30\,s (warm-up) excluded \\
+Routers         & \texttt{BatmanRouter}, \texttt{AodvRouter}, \texttt{DsdvRouter} \\
+Node count      & 10, 20, 30, 40 (static) \\
+Maximum speed   & 0, 2, 5, 10, 20\,m/s, 30 nodes, RandomWaypoint, 5\,s pause \\
+Node failure    & busiest relay shuts down at $t=120$\,s, 30 static nodes \\
+\param{ogmInterval} & 0.5, 1, 2, 4\,s (\batman{} only), 30 nodes, 5\,m/s \\
+Seeds           & \todo{10 per point, 30 for the failure scenario} \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\plot{\columnwidth}{IDE_result_analysis.png}
+\caption{Result analysis screenshot.}
+\label{fig:result-analysis}
+\end{figure}
+\todo{add \texttt{figures/IDE\_result\_analysis.png} (result analysis screenshot, required by the assignment)}
+
+\subsection{Node Count}
+\label{sec:q3-density}
+\todo{density results (Deniz, \#19)}
+
+\begin{figure*}[!t]
+\centering
+\subfloat[PDR]{\plot{0.32\textwidth}{Q3_Density_pdr.pdf}}
+\hfil
+\subfloat[Mean end-to-end delay]{\plot{0.32\textwidth}{Q3_Density_delay_ms.pdf}}
+\hfil
+\subfloat[Routing overhead]{\plot{0.32\textwidth}{Q3_Density_overhead_bps.pdf}}
+\\
+\subfloat[Normalized overhead]{\plot{0.32\textwidth}{Q3_Density_norm_overhead.pdf}}
+\hfil
+\subfloat[Route changes per node per minute]{\plot{0.32\textwidth}{Q3_Density_route_changes_per_node_min.pdf}}
+\caption{Q3\_Density: metrics versus the number of static nodes (mean, 95\% CI).}
+\label{fig:q3-density}
+\end{figure*}
+
+\subsection{Maximum Speed}
+\label{sec:q3-mobility}
+\todo{mobility results (Deniz, \#19)}
+
+\begin{figure*}[!t]
+\centering
+\subfloat[PDR]{\plot{0.32\textwidth}{Q3_Mobility_pdr.pdf}}
+\hfil
+\subfloat[Mean end-to-end delay]{\plot{0.32\textwidth}{Q3_Mobility_delay_ms.pdf}}
+\hfil
+\subfloat[Routing overhead]{\plot{0.32\textwidth}{Q3_Mobility_overhead_bps.pdf}}
+\\
+\subfloat[Normalized overhead]{\plot{0.32\textwidth}{Q3_Mobility_norm_overhead.pdf}}
+\hfil
+\subfloat[Route changes per node per minute]{\plot{0.32\textwidth}{Q3_Mobility_route_changes_per_node_min.pdf}}
+\caption{Q3\_Mobility: metrics versus the maximum speed, 30 nodes (mean, 95\% CI).}
+\label{fig:q3-mobility}
+\end{figure*}
+
+\subsection{Node Failure and Route Recovery}
+\label{sec:q3-failure}
+% State the relay-selection assumption (busiest relay over the three protocols, per seed) and
+% the recovery-time definition; 30 seeds.
+\todo{failure results (Emir, \#18)}
+
+\begin{figure*}[!t]
+\centering
+\subfloat[Route recovery time]{\plot{0.32\textwidth}{Q3_Failure_recovery_time_s.pdf}}
+\hfil
+\subfloat[PDR]{\plot{0.32\textwidth}{Q3_Failure_pdr.pdf}}
+\hfil
+\subfloat[Route changes per node per minute]{\plot{0.32\textwidth}{Q3_Failure_route_changes_per_node_min.pdf}}
+\caption{Q3\_Failure: the busiest relay shuts down at $t=120$\,s, 30 static nodes (mean, 95\% CI).}
+\label{fig:q3-failure}
+\end{figure*}
+
+\subsection{ogmInterval Sweep (\batman{} Only)}
+\label{sec:q3-ogm}
+% Q3_OgmInterval (5 m/s) is required; Q3_OgmSpeed adds 2, 10, 20 m/s for discussion 4. The
+% Q3_OgmSpeed figures also contain the 5 m/s runs; Q3_OgmInterval_* figures show 5 m/s alone.
+\todo{ogmInterval results (Emir, \#18)}
+
+\begin{figure*}[!t]
+\centering
+\subfloat[PDR]{\plot{0.42\textwidth}{Q3_OgmSpeed_pdr.pdf}}
+\hfil
+\subfloat[Mean end-to-end delay]{\plot{0.42\textwidth}{Q3_OgmSpeed_delay_ms.pdf}}
+\\
+\subfloat[Routing overhead]{\plot{0.42\textwidth}{Q3_OgmSpeed_overhead_bps.pdf}}
+\hfil
+\subfloat[Normalized overhead]{\plot{0.42\textwidth}{Q3_OgmSpeed_norm_overhead.pdf}}
+\caption{\batman{} versus \param{ogmInterval} at different maximum speeds, 30 nodes (mean, 95\% CI).}
+\label{fig:q3-ogm}
+\end{figure*}
+
+\subsection{Discussion}
+\label{sec:q3-discussion}
+% Answer the four discussion questions explicitly, one paragraph each, citing the figures.
+
+\textit{1) Lowest overhead in the static network and the effect of speed:}
+\todo{Deniz, \#19}
+
+\textit{2) Delivery ratio gap between \batman{} and DSDV (TQ versus hop count):}
+\todo{Deniz, \#19}
+
+\textit{3) Route recovery time and protocol timers:}
+% ogmInterval, windowSize, originatorTimeout for B.A.T.M.A.N.; corresponding AODV and DSDV
+% parameters (read them from the INET NED files).
+\todo{Emir, \#18}
+
+\textit{4) Is there an ogmInterval that is best for all speeds?}
+\todo{Emir, \#18}
+
+\subsection{Deviations of INET's DSDV}
+\label{sec:q3-dsdv}
+% Report deviations from the protocol description instead of fixing them (assignment).
+\todo{DSDV deviations (Deniz, \#19)}

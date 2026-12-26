@@ -15,6 +15,18 @@ src/Makefile
 results/
 *.anf.bak
 
+# LaTeX build outputs of the report (the PDF goes into the archive via scripts/package.sh --report)
+report/*.aux
+report/*.bbl
+report/*.blg
+report/*.fdb_latexmk
+report/*.fls
+report/*.log
+report/*.out
+report/*.synctex.gz
+report/main.pdf
+report/sections/*.aux
+
 # tooling
 __pycache__/
 .venv/
