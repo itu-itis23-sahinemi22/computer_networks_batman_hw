@@ -50,7 +50,7 @@ plots to `report/figures/`. Add `-r 0` to try a single run first.
 | `Q1_Chain` | 30 | `scripts/pipeline.sh -c Q1_Chain --vectors` |
 | `Q1_Diamond` | 10 | see below, needs the detail log |
 | `Q1_Grid` | 90 | `scripts/pipeline.sh -c Q1_Grid --vectors` |
-| `Q2_Gateway` | 10 | `scripts/run.sh -c Q2_Gateway` |
+| `Q2_Gateway` | 10 | see below, needs the detail log |
 | `Q2_Asymmetric` | 20 | see below, needs the detail log |
 | `Q3_Density` | 120 | `scripts/pipeline.sh -c Q3_Density` |
 | `Q3_Mobility` | 120 | `scripts/pipeline.sh -c Q3_Mobility` |
@@ -58,13 +58,17 @@ plots to `report/figures/`. Add `-r 0` to try a single run first.
 | `Q3_OgmInterval` | 40 | `scripts/pipeline.sh -c Q3_OgmInterval` |
 | `Q3_OgmSpeed` | 120 | see below, its plots also use `Q3_OgmInterval` |
 
-`Q1_Diamond` and `Q2_Asymmetric`: the tables are built from the log.
+`Q1_Diamond`, `Q2_Gateway` and `Q2_Asymmetric`: the tables are built from the log.
 
 ```
 LOG="--cmdenv-express-mode=false --cmdenv-redirect-output=true --**.batman.cmdenv-log-level=detail --**.cmdenv-log-level=off"
 scripts/run.sh -c Q1_Diamond -- $LOG
 scripts/pipeline.sh -c Q1_Diamond --skip-run
 python3 scripts/q1_diamond.py
+scripts/run.sh -c Q2_Gateway -- $LOG
+scripts/export.sh Q2_Gateway --vectors \
+    -f 'name=~"rtt:vector" OR name=~"pingTxSeq:vector" OR name=~"pingRxSeq:vector" OR name=~"controlBytesSent:vector" OR name=~"originatorCount:vector" OR name=~"routeChanged:vector"'
+python3 scripts/q2_gateway.py
 scripts/run.sh -c Q2_Asymmetric -- $LOG
 python3 scripts/q2_asymmetric.py
 ```
