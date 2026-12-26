@@ -67,7 +67,10 @@ void Batman::initialize(int stage)
             auto slash = tok.find('/');
             if (slash == std::string::npos)
                 throw cRuntimeError("Invalid HNA prefix '%s'", tok.c_str());
-            ownHna.push_back({Ipv4Address(tok.substr(0, slash).c_str()), std::stoi(tok.substr(slash + 1))});
+            int prefixLen = std::stoi(tok.substr(slash + 1));
+            if (prefixLen < 0 || prefixLen > 32)
+                throw cRuntimeError("Invalid HNA prefix length in '%s'", tok.c_str());
+            ownHna.push_back({Ipv4Address(tok.substr(0, slash).c_str()).getPrefix(prefixLen), prefixLen});
         }
 
         interfaceTable.reference(this, "interfaceTableModule", true);
@@ -201,6 +204,15 @@ void Batman::sendOwnOgm()
     ogm->setOriginator(self);
     ogm->setPrevSender(self);
     ogm->setTq(TQ_MAX);
+    if (!ownHna.empty()) {
+        ogm->setHnaPrefixArraySize(ownHna.size());
+        ogm->setHnaPrefixLengthArraySize(ownHna.size());
+        for (size_t i = 0; i < ownHna.size(); i++) {
+            ogm->setHnaPrefix(i, ownHna[i].first);
+            ogm->setHnaPrefixLength(i, (uint8_t)ownHna[i].second);
+        }
+        ogm->setChunkLength(ogm->getChunkLength() + B(5 * ownHna.size()));
+    }
     sendOgm(ogm, randomJitter());
     emit(ogmSentSignal, 1L);
 }
@@ -325,10 +337,29 @@ void Batman::processOgm(Packet *packet, const Ipv4Address& sender)
     OriginatorEntry& orig = originators[origAddr];
     if (isNew)
         emit(originatorCountSignal, (long)originators.size());
-    if (!orig.hasSeq || seqNewer(seq, orig.curSeq)) {
+    bool isNewSeq = !orig.hasSeq || seqNewer(seq, orig.curSeq);
+    if (isNewSeq) {
         orig.hasSeq = true;
         orig.curSeq = seq;
         slideWindow(orig);
+    }
+    bool hnaChanged = false;
+    if (isNewSeq) {
+        size_t hnaCount = std::min(ogm->getHnaPrefixArraySize(), ogm->getHnaPrefixLengthArraySize());
+        std::vector<std::pair<Ipv4Address, int>> newHna;
+        newHna.reserve(hnaCount);
+        for (size_t i = 0; i < hnaCount; i++) {
+            int len = ogm->getHnaPrefixLength(i);
+            if (len >= 0 && len <= 32) {
+                std::pair<Ipv4Address, int> entry(ogm->getHnaPrefix(i).getPrefix(len), len);
+                if (std::find(newHna.begin(), newHna.end(), entry) == newHna.end())
+                    newHna.push_back(entry);
+            }
+        }
+        if (newHna != orig.hna) {
+            orig.hna = std::move(newHna);
+            hnaChanged = true;
+        }
     }
     NeighborEntry& neigh = orig.neighbors[sender];
     neigh.lastSeen = orig.lastSeen = simTime();
@@ -344,7 +375,10 @@ void Batman::processOgm(Packet *packet, const Ipv4Address& sender)
     EV_DETAIL << "TQ to " << origAddr << " via " << sender << ": seq=" << seq << " local=" << tqLocal
               << " path=" << tqPath << " avg=" << averageTq(orig, neigh) << endl;
 
+    Ipv4Address prevNextHop = orig.bestNextHop;
     updateRoute(origAddr, orig);
+    if (hnaChanged && orig.bestNextHop == prevNextHop && !orig.bestNextHop.isUnspecified())
+        installHnaRoutes(orig);
 
     // rebroadcast once per seqNum, only from the originator itself or the best next hop
     if (ogm->getTtl() > 1 && (fromOrig || sender == orig.bestNextHop) && orig.rebroadcastSeqs.insert(seq).second) {
@@ -405,8 +439,10 @@ void Batman::updateRoute(const Ipv4Address& origAddr, OriginatorEntry& orig)
 // Q1.4: remove all routes (host route and HNA routes) of an originator.
 void Batman::removeRoutes(OriginatorEntry& orig)
 {
-    for (auto route : orig.hnaRoutes)
+    for (auto route : orig.hnaRoutes) {
+        EV_INFO << "HNA route to " << route->getDestination() << "/" << route->getNetmask().getNetmaskLength() << " removed" << endl;
         routingTable->deleteRoute(route);
+    }
     orig.hnaRoutes.clear();
     if (orig.route) {
         routingTable->deleteRoute(orig.route);
@@ -444,7 +480,33 @@ void Batman::purgeOriginators()
 // Q2.1: install one network route per announced prefix of this originator.
 void Batman::installHnaRoutes(OriginatorEntry& orig)
 {
-    // TODO
+    for (auto route : orig.hnaRoutes)
+        routingTable->deleteRoute(route);
+    orig.hnaRoutes.clear();
+
+    if (orig.bestNextHop.isUnspecified())
+        return;
+
+    for (const auto& entry : orig.hna) {
+        int prefixLen = entry.second;
+        if (prefixLen < 0 || prefixLen > 32)
+            continue;
+        Ipv4Address netmask = Ipv4Address::makeNetmask(prefixLen);
+        Ipv4Address dest = entry.first.doAnd(netmask);
+        if (std::find(ownHna.begin(), ownHna.end(), std::make_pair(dest, prefixLen)) != ownHna.end())
+            continue;
+
+        auto *route = new Ipv4Route();
+        route->setDestination(dest);
+        route->setNetmask(netmask);
+        route->setGateway(orig.bestNextHop);
+        route->setInterface(interface);
+        route->setSourceType(IRoute::MANET);
+        route->setMetric(TQ_MAX - orig.bestTq);
+        routingTable->addRoute(route);
+        orig.hnaRoutes.push_back(route);
+        EV_INFO << "HNA route to " << dest << "/" << prefixLen << " via " << orig.bestNextHop << endl;
+    }
 }
 
 } // namespace inet
