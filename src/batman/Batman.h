@@ -30,6 +30,7 @@ class Batman : public RoutingProtocolBase, public UdpSocket::ICallback
         uint16_t curSeq = 0;               // newest seqNum seen from this originator
         simtime_t lastSeen;
         std::map<Ipv4Address, NeighborEntry> neighbors;
+        std::set<uint16_t> directSeqs;     // seqNums received directly from the originator (RQ)
         std::set<uint16_t> rebroadcastSeqs;
         Ipv4Address bestNextHop;           // unspecified = no route
         int bestTq = 0;
