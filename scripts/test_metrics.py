@@ -96,6 +96,20 @@ class TestMetrics(unittest.TestCase):
         self.assertAlmostEqual(res.loc["dip_then_converge"], 6.0)
         self.assertTrue(np.isnan(res.loc["incomplete"]))
 
+    def test_route_convergence_counts_adds_and_removes(self):
+        meta = pd.DataFrame({"run": ["r1"], "network": ["Q2_Asymmetric"]})  # 3 nodes
+        vecs = pd.DataFrame([
+            {"run": "r1", "module": f"Q2_Asymmetric.node[{i}].batman", "name": "routeChanged:vector",
+             "times": np.array(times), "values": np.array(values)}
+            for i, (times, values) in enumerate([
+                ([1.0, 2.0], [0.0, 0.0]),                      # 2 routes at 2.0
+                ([1.0, 1.5, 6.0], [0.0, 1.0, 0.0]),            # a change is not a new route: 2 routes at 6.0
+                ([1.0, 2.0, 3.0, 7.0], [0.0, 0.0, 2.0, 0.0]),  # loses one at 3.0, back at 7.0
+            ])
+        ])
+        res = metrics.compute_route_convergence_time(meta, vecs)
+        self.assertAlmostEqual(res.loc["r1"], 7.0)
+
     def test_recovery_time_edge_cases(self):
         meta = pd.DataFrame({"run": ["r1"]})
         pre = np.arange(110.0, 120.05, 0.1)

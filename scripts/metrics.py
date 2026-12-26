@@ -270,6 +270,24 @@ def compute_convergence_time(
     return out
 
 
+def compute_route_convergence_time(
+    meta_df: pd.DataFrame,
+    vectors_df: Optional[pd.DataFrame],
+    num_nodes: Optional[pd.Series] = None,
+) -> pd.Series:
+    """First simulation time when ALL N nodes have a route to every other node.
+
+    The route count of a node is rebuilt from `routeChanged` (0 = add, 1 = change, 2 = remove).
+    """
+    if vectors_df is not None and not vectors_df.empty:
+        vectors_df = vectors_df[vectors_df["name"] == "routeChanged:vector"].copy()
+        vectors_df["values"] = vectors_df["values"].map(
+            lambda v: np.cumsum(np.where(v == 0, 1, np.where(v == 2, -1, 0)))
+        )
+        vectors_df["name"] = "originatorCount:vector"
+    return compute_convergence_time(meta_df, vectors_df, num_nodes).rename("route_convergence_time_s")
+
+
 # ---------------------------------------------------------------------------
 # 5. Route Recovery Time (Q3_Failure)
 # ---------------------------------------------------------------------------
@@ -497,6 +515,7 @@ def compute_all_metrics(
         conv_s = compute_convergence_time(meta_df, vectors_df, num_nodes=nodes)
         rec_df = compute_recovery_time(meta_df, vectors_df, failure_time=failure_time)
         out = out.merge(conv_s, on="run", how="left")
+        out = out.merge(compute_route_convergence_time(meta_df, vectors_df, num_nodes=nodes), on="run", how="left")
         out = out.merge(rec_df, on="run", how="left")
 
     return out

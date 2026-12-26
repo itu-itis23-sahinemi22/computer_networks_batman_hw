@@ -26,9 +26,9 @@ X_AXIS_DEFAULTS: Dict[str, Tuple[str, Optional[str]]] = {
 }
 
 CONFIG_DEFAULT_METRICS: Dict[str, List[str]] = {
-    "Q1_Chain": ["convergence_time_s", "overhead_bps_per_node"],
+    "Q1_Chain": ["route_convergence_time_s", "convergence_time_s", "overhead_bps_per_node"],
     "Q1_Diamond": ["pdr", "delay_ms", "overhead_bps"],
-    "Q1_Grid": ["overhead_bps_per_node", "overhead_bps"],
+    "Q1_Grid": ["overhead_bps_per_node", "route_convergence_time_s", "route_changes_per_node_min"],
     "Q3_Density": ["pdr", "delay_ms", "overhead_bps", "norm_overhead", "route_changes_per_node_min"],
     "Q3_Mobility": ["pdr", "delay_ms", "overhead_bps", "norm_overhead", "route_changes_per_node_min"],
     "Q3_Failure": ["recovery_time_s", "pdr", "delay_ms", "overhead_bps", "norm_overhead", "route_changes_per_node_min"],
@@ -70,7 +70,11 @@ METRIC_META: Dict[str, Dict[str, object]] = {
         "ylim": (0.0, None),
     },
     "convergence_time_s": {
-        "ylabel": "Convergence Time (s)",
+        "ylabel": "Time Until All Nodes Known (s)",
+        "ylim": (0.0, None),
+    },
+    "route_convergence_time_s": {
+        "ylabel": "Time Until All Routes Exist (s)",
         "ylim": (0.0, None),
     },
     "recovery_time_s": {
@@ -283,6 +287,7 @@ def main() -> None:
                 x_col=plot_x,
                 metric=m,
                 hue_col=plot_hue,
+                hue_label=None if plot_hue == "router" else plot_hue,
                 out_base=out_base,
                 xlabel=AXIS_LABELS.get(plot_x, plot_x),
                 ylabel=str(meta.get("ylabel", m)),
