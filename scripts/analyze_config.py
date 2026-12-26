@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -116,6 +117,63 @@ def infer_axes(
     return x_col, hue_col
 
 
+def merge_static_mobility_point(
+    meta_df: pd.DataFrame,
+    scalars_df: pd.DataFrame,
+    stats_df: pd.DataFrame,
+    density_csv: str | Path,
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Merge Q3_Density (numHosts == 30) runs into Q3_Mobility as maxSpeed = 0 m/s."""
+    path = Path(density_csv)
+    if not path.exists():
+        print(
+            f"Warning: Density scalars CSV not found at {path}; "
+            "skipping 0 m/s static point for Q3_Mobility.",
+            file=sys.stderr,
+        )
+        return meta_df, scalars_df, stats_df
+
+    density_meta, density_scalars, density_stats = load_scalars(path)
+    if "numHosts" not in density_meta.columns:
+        print(
+            f"Warning: 'numHosts' column missing in {path}; "
+            "skipping 0 m/s static point for Q3_Mobility.",
+            file=sys.stderr,
+        )
+        return meta_df, scalars_df, stats_df
+
+    static_mask = pd.to_numeric(density_meta["numHosts"], errors="coerce") == 30
+    static_meta = density_meta[static_mask].copy()
+
+    if "router" in meta_df.columns and "router" in static_meta.columns:
+        mobility_routers = set(meta_df["router"].dropna().unique())
+        if mobility_routers:
+            static_meta = static_meta[static_meta["router"].isin(mobility_routers)].copy()
+
+    existing_runs = set(meta_df["run"].dropna().unique())
+    static_meta = static_meta[~static_meta["run"].isin(existing_runs)].copy()
+
+    if static_meta.empty:
+        return meta_df, scalars_df, stats_df
+
+    static_meta["maxSpeed"] = 0
+    matched_runs = set(static_meta["run"])
+    static_scalars = density_scalars[density_scalars["run"].isin(matched_runs)].copy()
+    static_stats = density_stats[density_stats["run"].isin(matched_runs)].copy()
+
+    itervar_cols = list(meta_df.attrs.get("itervar_cols", []))
+    merged_meta = pd.concat([meta_df, static_meta], ignore_index=True)
+    ms = pd.to_numeric(merged_meta["maxSpeed"], errors="coerce")
+    if ms.notna().all() and (ms % 1 == 0).all():
+        ms = ms.astype(int)
+    merged_meta["maxSpeed"] = ms
+    merged_meta.attrs["itervar_cols"] = itervar_cols
+
+    merged_scalars = pd.concat([scalars_df, static_scalars], ignore_index=True)
+    merged_stats = pd.concat([stats_df, static_stats], ignore_index=True)
+    return merged_meta, merged_scalars, merged_stats
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Analyze OMNeT++ scalar/vector CSVs and generate 95% CI plots.")
     parser.add_argument("-c", "--config", required=True, help="OMNeT++ configuration name (e.g. Q3_Density)")
@@ -134,6 +192,12 @@ def main() -> None:
         default=None,
         help="Comma-separated list of metrics to summarize and plot (defaults per config)",
     )
+    parser.add_argument(
+        "--density-scalars",
+        type=Path,
+        default=None,
+        help="Optional Q3_Density_scalars.csv to merge numHosts=30 as 0 m/s for Q3_Mobility",
+    )
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parent.parent
@@ -145,6 +209,15 @@ def main() -> None:
     out_dir = args.out_dir or (repo_root / "report" / "figures")
 
     meta_df, scalars_df, stats_df = load_scalars(scalars_csv)
+    if args.config == "Q3_Mobility":
+        density_csv = args.density_scalars or (scalars_csv.parent / "Q3_Density_scalars.csv")
+        before_runs = len(meta_df)
+        meta_df, scalars_df, stats_df = merge_static_mobility_point(
+            meta_df, scalars_df, stats_df, density_csv
+        )
+        merged_runs = len(meta_df) - before_runs
+        if merged_runs > 0:
+            print(f"Merged 0 m/s runs     : {merged_runs} from {density_csv}")
     for col, value in MISSING_ITERVARS.get(args.config, {}).items():
         meta_df[col] = pd.to_numeric(meta_df[col].fillna(value), downcast="integer")
     vectors_df = None
