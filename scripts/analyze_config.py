@@ -172,6 +172,8 @@ def main() -> None:
     parser.add_argument("--scalars", type=Path, default=None, help="Path to <Config>_scalars.csv")
     parser.add_argument("--vectors", type=Path, default=None, help="Optional path to <Config>_vectors.csv")
     parser.add_argument("--failure-time", type=float, default=120.0, help="Shutdown time (s) for recovery metric")
+    parser.add_argument("--baseline-vectors", type=Path, default=None,
+                        help="Vectors CSV of the same runs without the failure; outages that also happen there are ignored")
     parser.add_argument("--summary-dir", type=Path, default=None, help="Directory for metrics & CI summary CSVs")
     parser.add_argument("--out-dir", type=Path, default=None, help="Output directory for PDF/PNG figures")
     parser.add_argument("--prefix", default="", help="Optional filename prefix for generated figures")
@@ -213,12 +215,14 @@ def main() -> None:
         _, vectors_df = load_vectors(vectors_csv)
         print(f"Loaded vectors        : {vectors_csv}")
 
+    baseline = load_vectors(args.baseline_vectors) if args.baseline_vectors else None
     per_run_df = compute_all_metrics(
         meta_df,
         scalars_df,
         stats_df,
         vectors_df=vectors_df,
         failure_time=args.failure_time,
+        baseline=baseline,
     )
 
     if args.metrics:
@@ -280,6 +284,7 @@ def main() -> None:
                 xlabel=AXIS_LABELS.get(plot_x, plot_x),
                 ylabel=str(meta.get("ylabel", m)),
                 ylim=meta.get("ylim"),
+                points=per_run_df if m == "recovery_time_s" else None,
             )
         else:
             pdf_p, png_p = plot_ci_lines(

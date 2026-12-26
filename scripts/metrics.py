@@ -7,7 +7,7 @@ so downstream sweeps (#10, #12, #14, #15, #23) can merge and plot without glue c
 
 from __future__ import annotations
 
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -291,103 +291,103 @@ def compute_route_convergence_time(
 # ---------------------------------------------------------------------------
 # 5. Route Recovery Time (Q3_Failure)
 # ---------------------------------------------------------------------------
+# Preference order for delivery timestamp vectors at sink apps
+DELIVERY_VECTORS = [
+    "endToEndDelay:vector",
+    "rcvdPkLifetime:vector",
+    "packetReceived:vector",
+    "packetReceived:vector(packetBytes)",
+]
+
+
+def _outage_end(
+    times: np.ndarray,
+    failure_time: float,
+    pre_window: float,
+    min_pre_packets: int,
+    gap_threshold: float,
+    inflight_grace: float,
+) -> Optional[float]:
+    """End of the outage that starts at `failure_time`: None = no outage, inf = never ends.
+
+    A flow that is already silent for `gap_threshold` at `failure_time` has no outage caused by it.
+    """
+    pre = times[(times >= failure_time - pre_window) & (times <= failure_time)]
+    if pre.size < min_pre_packets or failure_time - pre[-1] >= gap_threshold:
+        return None
+    tail = np.append(times[times >= pre[-1]], np.inf)
+    for t_a, t_b in zip(tail[:-1], tail[1:]):
+        if t_a > failure_time + inflight_grace:
+            return None
+        if t_b - max(t_a, failure_time) >= gap_threshold:
+            return float(t_b)
+    return None
+
+
+def compute_outages(
+    vectors_df: pd.DataFrame,
+    failure_time: float = 120.0,
+    pre_window: float = 10.0,
+    min_pre_packets: int = 5,
+    gap_threshold: float = 0.25,  # s, 2 or more lost CBR packets
+    inflight_grace: float = 0.1,  # s, one CBR interval
+) -> pd.DataFrame:
+    """One row per (run, sink app); outage_end is None if the flow has no outage at `failure_time`."""
+    apps = vectors_df[
+        vectors_df["module"].str.contains(r"\.app\[\d+\]$", regex=True, na=False)
+        & vectors_df["name"].isin(DELIVERY_VECTORS)
+    ]
+    rows = []
+    for (run_id, module), grp in apps.groupby(["run", "module"]):
+        name = next(n for n in DELIVERY_VECTORS if (grp["name"] == n).any())
+        times = np.sort(np.concatenate(list(grp.loc[grp["name"] == name, "times"])))
+        end = _outage_end(times, failure_time, pre_window, min_pre_packets, gap_threshold, inflight_grace)
+        rows.append({"run": run_id, "module": module, "outage_end": end})
+    out = pd.DataFrame(rows, columns=["run", "module", "outage_end"])
+    out["outage_end"] = out["outage_end"].astype(float)  # None -> NaN
+    return out
+
+
 def compute_recovery_time(
     meta_df: pd.DataFrame,
     vectors_df: Optional[pd.DataFrame],
     failure_time: float = 120.0,
-    pre_window: float = 10.0,
-    min_pre_packets: int = 5,
-    gap_threshold: float = 0.5,
-    inflight_grace: float = 0.5,
+    baseline: Optional[Tuple[pd.DataFrame, pd.DataFrame]] = None,
+    **outage_args: float,
 ) -> pd.DataFrame:
     """Compute route recovery time (s) after a node shutdown at `failure_time`.
 
-    A receiving flow is:
-      - Active before failure if it delivered >= `min_pre_packets` in [failure_time - pre_window, failure_time].
-      - Affected if, starting from its last pre-failure packet (allowing in-flight frames up to
-        `failure_time + inflight_grace`), it experiences a post-failure gap >= `gap_threshold`
-        or never delivers again.
-      - Recovered if a packet arrives after that gap; recovery time = t_resume - failure_time.
+    A flow is affected if it was active before the failure and then has an outage (see `_outage_end`).
+    Recovery time = first delivery after the outage - failure_time.
+    `baseline` = (meta, vectors) of the same runs without the failure: a flow that has an outage at
+    `failure_time` there too (same router, seed and sink) is not counted.
     """
     runs = pd.Index(meta_df["run"], name="run")
     out = pd.DataFrame(index=runs)
-    out["recovery_time_s"] = np.nan
-    out["recovery_time_max_s"] = np.nan
-    out["affected_flows"] = np.nan
-    out["recovered_flows"] = np.nan
-
+    for col in ("recovery_time_s", "recovery_time_max_s", "affected_flows", "recovered_flows"):
+        out[col] = np.nan
     if vectors_df is None or vectors_df.empty:
         return out
 
-    app_vecs = vectors_df[
-        vectors_df["module"].str.contains(r"\.app\[\d+\]$", regex=True, na=False)
-    ]
-    if app_vecs.empty:
-        return out
+    flows = compute_outages(vectors_df, failure_time, **outage_args)
+    if baseline is not None:
+        keys = ["router", "repetition", "module"]
+        flows = flows.merge(meta_df[["run", "router", "repetition"]], on="run")
+        base = compute_outages(baseline[1], failure_time, **outage_args)
+        base = base.dropna(subset=["outage_end"]).merge(baseline[0][["run", "router", "repetition"]], on="run")
+        natural = flows.set_index(keys).index.isin(base.set_index(keys).index)
+        flows.loc[natural, "outage_end"] = np.nan
 
-    # Preference order for delivery timestamp vectors at sink apps
-    vec_priority = [
-        "endToEndDelay:vector",
-        "rcvdPkLifetime:vector",
-        "packetReceived:vector",
-        "packetReceived:vector(packetBytes)",
-    ]
-
-    for run_id, rgrp in app_vecs.groupby("run"):
+    for run_id, grp in flows.groupby("run"):
         if run_id not in out.index:
             continue
-
-        affected = 0
-        recovered = 0
-        rec_times = []
-        has_any_sink = False
-
-        for _, mgrp in rgrp.groupby("module"):
-            chosen_times = None
-            for vname in vec_priority:
-                sub = mgrp[mgrp["name"] == vname]
-                if not sub.empty:
-                    chosen_times = np.concatenate([t for t in sub["times"] if len(t) > 0]) if any(len(t) > 0 for t in sub["times"]) else np.array([], dtype=float)
-                    break
-            if chosen_times is None:
-                continue
-
-            has_any_sink = True
-            if chosen_times.size == 0:
-                continue
-            times = np.sort(chosen_times)
-
-            pre = times[(times >= failure_time - pre_window) & (times <= failure_time)]
-            if pre.size < min_pre_packets:
-                continue
-
-            t_last_pre = float(pre[-1])
-            tail = times[times >= t_last_pre]
-
-            found_recovery = False
-            for i in range(tail.size - 1):
-                t_a = float(tail[i])
-                t_b = float(tail[i + 1])
-                if t_a > failure_time + inflight_grace:
-                    break
-                if (t_b - max(t_a, failure_time)) >= gap_threshold:
-                    affected += 1
-                    recovered += 1
-                    rec_times.append(t_b - failure_time)
-                    found_recovery = True
-                    break
-
-            if not found_recovery and float(tail[-1]) <= failure_time + inflight_grace:
-                # Active right before shutdown, then completely silent after grace period
-                affected += 1
-
-        if has_any_sink:
-            out.loc[run_id, "affected_flows"] = float(affected)
-            out.loc[run_id, "recovered_flows"] = float(recovered)
-            if rec_times:
-                out.loc[run_id, "recovery_time_s"] = float(np.mean(rec_times))
-                out.loc[run_id, "recovery_time_max_s"] = float(np.max(rec_times))
-
+        ends = grp["outage_end"].dropna()
+        rec = ends[np.isfinite(ends)] - failure_time
+        out.loc[run_id, "affected_flows"] = float(ends.size)
+        out.loc[run_id, "recovered_flows"] = float(rec.size)
+        if rec.size:
+            out.loc[run_id, "recovery_time_s"] = float(rec.mean())
+            out.loc[run_id, "recovery_time_max_s"] = float(rec.max())
     return out
 
 
@@ -497,6 +497,7 @@ def compute_all_metrics(
     stats_df: pd.DataFrame,
     vectors_df: Optional[pd.DataFrame] = None,
     failure_time: float = 120.0,
+    baseline: Optional[Tuple[pd.DataFrame, pd.DataFrame]] = None,
 ) -> pd.DataFrame:
     """Compute all applicable scalar and vector metrics for a configuration."""
     out = meta_df.copy()
@@ -513,7 +514,7 @@ def compute_all_metrics(
 
     if vectors_df is not None and not vectors_df.empty:
         conv_s = compute_convergence_time(meta_df, vectors_df, num_nodes=nodes)
-        rec_df = compute_recovery_time(meta_df, vectors_df, failure_time=failure_time)
+        rec_df = compute_recovery_time(meta_df, vectors_df, failure_time=failure_time, baseline=baseline)
         out = out.merge(conv_s, on="run", how="left")
         out = out.merge(compute_route_convergence_time(meta_df, vectors_df, num_nodes=nodes), on="run", how="left")
         out = out.merge(rec_df, on="run", how="left")
