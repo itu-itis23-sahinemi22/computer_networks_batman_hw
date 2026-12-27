@@ -1,24 +1,45 @@
 % ============================================================================
 % II. DESIGN                            Owner: Emir (#18)    Budget: ~1.5-2 pages
 % ============================================================================
-% Required by the assignment: data structures for originators, neighbors and windows, and how
-% the forwarding rules map to the code. Facts: report/notes/design.md.
 \section{Design and Implementation}
 \label{sec:design}
 
-\todo{section intro (Emir, \#18): files, class \texttt{Batman}, OMNeT++/INET module placement}
+The protocol is implemented in one C++ class, \texttt{Batman}, defined in the files \texttt{Batman.h} and
+\texttt{Batman.cc}. The starter project already sets up the UDP socket, broadcasts packets and handles node start-up and
+shut-down. We have implemented the protocol logic, including OGM generation, the receive and forward rules and link
+quality estimation, as well as the routing table updates and the two extensions described in Section~\ref{sec:q2}. Below
+we describe the state maintained by each node and follow an OGM through the code. The TQ equations
+\eqref{eq:tqlocal}--\eqref{eq:tqfwd} are presented in Section~\ref{sec:background}.
 
 \subsection{Module Structure}
 \label{sec:design-module}
-% BatmanRouter = AdhocHost + batman submodule (like AodvRouter); UDP socket on 4305; lifecycle;
-% timers (ogmTimer, purgeTimer, pendingSends with BatmanDelayedSend). Optional block diagram.
-\todo{module structure (Emir, \#18)}
+
+\texttt{BatmanRouter} adds a \texttt{batman} submodule to INET's \texttt{AdhocHost}. Like an application, this submodule
+is connected to the transport layer and communicates using UDP port 4305. OGMs are broadcast with an IP TTL of 1 and thus
+only reach direct neighbors. Flooding is handled by the protocol itself, which maintains a separate TTL field in the OGM.
+
+The module is driven by three kinds of self-messages:
+\begin{itemize}
+\item \texttt{ogmTimer} is triggered every \param{ogmInterval} and generates the node's own OGM. Its first occurrence is
+set to a random time within one interval, which ensures that nodes do not all start at once.
+\item \texttt{purgeTimer} is triggered every \param{purgeInterval} and deletes expired entries.
+\item \texttt{BatmanDelayedSend} stores an OGM, own or forwarded, and transmits it after a random time in
+$[0, \param{ogmJitter}]$. This reduces the risk of neighbors responding to the same broadcast at the same time and causing
+collisions.
+\end{itemize}
+
+The jitter is added to the transmission time rather than to \texttt{ogmTimer} and therefore does not accumulate. Should a
+node shut down or crash, all timers and pending OGMs are cancelled, and all routes and tables are removed. However, the
+node's own sequence number is retained. Should it restart from zero, nodes which still remember the previous number might
+discard the new OGMs, considering them to be old.
 
 \subsection{Data Structures}
 \label{sec:design-data}
-% Explain why windows are sets of seqNums, why RQ lives in the originator entry, why EQ has its
-% own map, size of tqBySeq = max(windowSize, tqAverageWindow + 1). See design.md.
-\todo{data structure text (Emir, \#18)}
+
+Table~\ref{tab:data-structures} lists the state maintained by each node. The main structure is the map
+\texttt{originators}. For every known node it contains an \texttt{OriginatorEntry}, and within it a
+\texttt{NeighborEntry} for every neighbor which delivered an OGM of that originator. The neighbors listed in this way are
+the potential next hops.
 
 \begin{table}[!t]
 \caption{Protocol State Kept by Each Node}
@@ -30,25 +51,43 @@
 \hline
 \textbf{Member} & \textbf{Key $\rightarrow$ value} & \textbf{Purpose} \\
 \hline
-\texttt{originators}      & originator $\rightarrow$ \texttt{OriginatorEntry} & \todo{} \\
-\texttt{curSeq}           & newest seqNum            & \todo{} \\
-\texttt{neighbors}        & neighbor $\rightarrow$ \texttt{NeighborEntry} & \todo{} \\
-\texttt{tqBySeq}          & seqNum $\rightarrow$ path TQ & \todo{} \\
-\texttt{directSeqs}       & set of seqNums           & \todo{} \\
-\texttt{echoSeqs}         & neighbor $\rightarrow$ own seqNums & \todo{} \\
-\texttt{rebroadcastSeqs}  & set of seqNums           & \todo{} \\
-\texttt{bestNextHop}, \texttt{route} & --            & \todo{} \\
-\texttt{hna}, \texttt{hnaRoutes} & prefixes, routes  & \todo{} \\
+\texttt{originators}      & originator $\rightarrow$ \texttt{OriginatorEntry} & One entry per known node \\
+\texttt{curSeq}           & newest seqNum            & Head of the sliding window \\
+\texttt{neighbors}        & neighbor $\rightarrow$ \texttt{NeighborEntry} & Candidate next hops \\
+\texttt{tqBySeq}          & seqNum $\rightarrow$ path TQ & Input of the average, duplicate check \\
+\texttt{directSeqs}       & set of seqNums           & RQ: OGMs heard directly from the originator \\
+\texttt{echoSeqs}         & neighbor $\rightarrow$ own seqNums & EQ: own OGMs echoed by the neighbor \\
+\texttt{rebroadcastSeqs}  & set of seqNums           & Forward each seqNum at most once \\
+\texttt{bestNextHop}, \texttt{route} & --            & Selected next hop and its routing table entry \\
+\texttt{lastSeen}         & time                     & Timeout of originators and neighbors \\
+\texttt{hna}, \texttt{hnaRoutes} & prefixes, routes  & Announced networks and their routes (Q2.1) \\
 \hline
 \end{tabular}
 \end{table}
 
+Rather than maintaining counters, a node stores its windows as sets of sequence numbers. As a result, RQ and EQ are simply
+the sizes of the sets in \texttt{directSeqs} and \texttt{echoSeqs}, and no number is counted more than once. Sliding a
+window only involves removing those numbers which have fallen out of it.
+
+The two sets are stored separately since they relate to different sequence numbers. RQ counts the OGMs that a neighbor
+generates itself and so is stored in the originator entry of that neighbor. EQ relates to our own OGMs, so
+\texttt{echoSeqs} follows our own sequence number and is a separate map.
+
+The map \texttt{tqBySeq} contains \param{windowSize} sequence numbers, but at least $\param{tqAverageWindow}+1$. The
+average is based on the \param{tqAverageWindow} numbers preceding the most recent one and therefore requires one
+additional entry. For example, with a \param{windowSize} of 16, as used in Q1\_Grid, a window of just 16 numbers would lose
+the oldest value that the average needs.
+
+Sequence numbers are 16 bits in length and wrap around. A number $a$ is more recent than $b$ if $a-b$, interpreted as a
+signed 16-bit integer, is positive. The window test uses the same difference: a number is inside the window if it lies
+between 0 and $\param{windowSize}-1$ behind the most recent one.
+
 \subsection{Receive and Forward Rules}
 \label{sec:design-rules}
-% Map Q1.2 rules 1-4 to processOgm(); dropOgm(rule) emits ogmDropped; order after the rules
-% (window, RQ, TQ, updateRoute, rebroadcast); rebroadcast condition; one copy per seqNum (our
-% addition, justify it); jitter via sendOgm().
-\todo{rule mapping text (Emir, \#18)}
+
+Every received OGM is processed by \texttt{processOgm()}. The four drop rules are checked first, in the order of
+Table~\ref{tab:rules}. Whenever a rule applies, the OGM is dropped and \texttt{dropOgm()} emits the \texttt{ogmDropped}
+signal with the relevant rule number.
 
 \begin{table}[!t]
 \caption{Mapping of the Drop Rules (Q1.2) to \texttt{processOgm()}}
@@ -59,17 +98,61 @@
 \hline
 \textbf{Rule} & \textbf{Condition in the code} & \textbf{Side effect} \\
 \hline
-1 & \texttt{version != 4} or sender is self & \todo{} \\
-2 & originator is self                       & \todo{echo counting} \\
-3 & \texttt{prevSender} is self              & \todo{} \\
-4 & seqNum outside the window or duplicate   & \todo{} \\
+1 & \texttt{version != 4} or sender is self & None \\
+2 & originator is self                       & A valid echo is first added to \texttt{echoSeqs} \\
+3 & \texttt{prevSender} is self              & None \\
+4 & seqNum outside the window or duplicate   & None \\
 \hline
 \end{tabular}
 \end{table}
 
+Only rule 2 has a side effect. Our own OGM is an echo if \texttt{directLink} is set, \texttt{prevSender} is our address and
+the sequence number is still within the window. An echo also satisfies rule 3 and would therefore be lost if rule 3 were
+checked prior to rule 2. For rule 4, a duplicate is a sequence number already delivered by the same neighbor. The same
+number from a different neighbor is accepted, since it relates to a different path.
+
+An OGM which passes these rules is then handled in five steps:
+\begin{enumerate}
+\item If the sequence number is new, \texttt{curSeq} is updated and the windows of that originator are shifted.
+\item The entry for the sending neighbor is created or updated. If the sender is the originator, the sequence number is
+added to \texttt{directSeqs}.
+\item $\TQlocal$, $\TQpath$ and $\TQfwd$ are calculated, and $\TQpath$ is saved in \texttt{tqBySeq}.
+\item \texttt{updateRoute()} re-evaluates the next hop.
+\item The OGM is rebroadcast if its TTL is greater than 1 and it came from the originator itself or from the best next
+hop.
+\end{enumerate}
+The route is updated prior to the forwarding decision, so the new next hop is already used in step~5. The forwarded OGM
+carries $\TQfwd$, a TTL decreased by one and the sender as its \texttt{prevSender}. The \texttt{directLink} flag is set only
+when the OGM came directly from the originator.
+
+We have added one further condition to the given rules: each node forwards a sequence number of an originator at most once.
+Without this condition, a node receiving an OGM both directly from the originator and via its best next hop would forward
+it twice. With it, there is a well-defined upper bound on the overhead of one packet per node, originator and interval. An
+OGM without HNA entries requires 48 bytes including the UDP and IPv4 headers. Echoes are unaffected, since a direct copy
+always arrives before any forwarded one. However, a copy with a low TQ may be forwarded first, thereby preventing a later
+copy with a higher TQ from being forwarded. This behavior is discussed further in Section~\ref{sec:q1-diamond}.
+
 \subsection{Link Quality and Route Selection}
 \label{sec:design-tq}
-% computeLocalTq(), averageTq(), integer arithmetic on 0..255, seqNewer()/inWindow() modular
-% comparisons, updateRoute() with tqHysteresis, purgeOriginators() every purgeInterval,
-% originatorTimeout, routeChanged values 0/1/2, lifecycle (ownSeq not reset).
-\todo{TQ computation and route selection (Emir, \#18)}
+
+All TQ values are integers in the range 0 to 255. Each formula multiplies first and divides last, so only the final result
+is rounded down. The function \texttt{computeLocalTq()} implements~\eqref{eq:tqlocal}. Both RQ and EQ use the same window
+length, thus the counts can be used directly instead of the ratios. Should RQ be zero, the result is also zero. When
+\param{useAsymmetricPenalty} is set, \eqref{eq:tqasym} and~\eqref{eq:tqlocal-asym} are applied as well.
+
+The function \texttt{averageTq()} sums up the stored path TQ of the \param{tqAverageWindow} sequence numbers preceding the
+most recent one and always divides by \param{tqAverageWindow}. Missing sequence numbers are therefore treated as having a
+TQ of zero. Consequently, a neighbor is also penalized for the OGMs that it did not deliver, even where the received ones
+have high TQ values.
+
+After each accepted OGM, \texttt{updateRoute()} identifies the neighbor with the best average. If the current next hop is
+still known, the route is changed only if the improvement is at least \param{tqHysteresis}. This avoids switching back and
+forth between two paths of similar quality. Should there be no current next hop, the best neighbor is used immediately.
+Routes are /32 entries of type \texttt{IRoute::MANET}. When the next hop changes, only the gateway of the existing entry is
+modified, so packets always find a route during the change.
+
+The function \texttt{purgeOriginators()} handles nodes which have gone silent. If no OGM of an originator has been received
+for longer than \param{originatorTimeout}, its entry and its routes are removed. Should just one neighbor go silent, only
+that candidate is removed, and if it was the next hop, a new one is chosen immediately. This check is performed every
+\param{purgeInterval}, so with the default values an entry is removed 10 to 11\,s after its last OGM. Whenever a host route
+is modified, the \texttt{routeChanged} signal is emitted with the value 0 (added), 1 (next hop changed) or 2 (removed).

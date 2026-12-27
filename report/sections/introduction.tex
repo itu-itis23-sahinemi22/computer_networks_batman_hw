@@ -1,47 +1,36 @@
 % ============================================================================
 % I. INTRODUCTION                       Owner: Deniz (#17)   Budget: ~1 page
 % ============================================================================
-% The report text is written by the members in their own words; it is checked with
-% iThenticate/Turnitin for AI-generated text and plagiarism. The comments below are an
-% outline only (what to cover and which sources support it), not text to paste.
 \section{Introduction}
 \label{sec:intro}
 
-% Outline (~0.5 page):
-%  1. Context: wireless multi-hop mesh / MANET routing; links are lossy and change over time.
-%  2. Problem with hop count: a short path may contain a lossy link (cite RIP [rip] and ETX [etx]).
-%  3. B.A.T.M.A.N. IV idea: proactive, no node knows the full topology, each node only learns
-%     the best next hop toward every originator from OGM flooding [batman-draft], [batman-iv].
-%  4. Scope of this project: layer-3 (batmand-style) design, OGMs over UDP port 4305, routes in
-%     the IPv4 routing table; batman-adv (layer 2) is out of scope. OMNeT++ 6.4.0 [omnetpp],
-%     INET 4.7.0 [inet].
-%  5. Contributions (itemize): Q1 core protocol + Chain/Diamond/Grid experiments; Q2.1 HNA
-%     through a gateway; Q2.2 asymmetric link penalty; Q3 comparison with AODV [aodv] and
-%     DSDV [dsdv] over density, speed, node failure and ogmInterval sweeps.
-%  6. Paper organization: one sentence per section (Sec. II ... Sec. VI).
-% Start the first paragraph with \IEEEPARstart{W}{ireless} (IEEEtran journal style).
-\todo{introduction text (Deniz, \#17): context, hop-count problem \cite{rip,etx}, \batman{} idea
-\cite{batman-draft,batman-iv}, scope \cite{omnetpp,inet}, contributions (AODV \cite{aodv}, DSDV \cite{dsdv}),
-organization}
+\IEEEPARstart{I}{n} wireless multi-hop mesh networks, nodes act as both hosts and routers to forward traffic without fixed infrastructure. Unlike wired links, because wireless links are affected by fading, interference, and node movement, packet loss varies a lot across neighbors and changes over time. Protocols that only count hops, such as RIP~\cite{rip}, often pick least-hop paths with long, lossy links instead of slightly longer paths with reliable links~\cite{etx}.
+
+\batman{} (Better Approach To Mobile Ad-hoc Networking)~\cite{batman-draft,batman-iv} is a proactive routing protocol built around link quality rather than hop count. No node stores the full network topology; instead, nodes periodically flood the network with small Originator Messages (OGMs), and each node only learns which direct neighbor is the best next hop toward every other node.
+
+In this project, we implement \batman{}~IV as a layer-3 routing daemon in OMNeT++~6.4.0~\cite{omnetpp} with INET~4.7.0~\cite{inet}. Following the original \texttt{batmand} design, OGMs travel as UDP broadcasts on port~4305 and routes are installed in the IPv4 routing table (the layer-2 \texttt{batman-adv} variant is out of scope). Our work covers three parts:
+\begin{itemize}
+  \item \emph{Q1 (Core protocol):} OGM flooding, sliding-window link quality, and IPv4 route updates tested on chain, diamond, and $5\times 5$ grid networks.
+  \item \emph{Q2 (Extensions):} Host Network Announcement (HNA) for reaching a wired LAN through a gateway, and the asymmetric link penalty.
+  \item \emph{Q3 (Comparison):} evaluating \batman{}~IV against INET's AODV and DSDV across node count, mobility speed, node failure, and \param{ogmInterval} sweeps.
+\end{itemize}
+
+Section~\ref{sec:design} describes our implementation and data structures. Sections~\ref{sec:q1} and~\ref{sec:q2} present the core experiments and extensions, Section~\ref{sec:q3} compares \batman{}~IV with AODV and DSDV, and Section~\ref{sec:conclusion} concludes the report.
 
 \subsection{Background: \batman{} IV}
 \label{sec:background}
 
-% Outline (~0.5 page). Keep the notation of the assignment; the equations below are final.
-%  - OGM fields (BatmanPacket.msg): version, directLink, unidirectional, ttl, 16-bit seqNum,
-%    originator, prevSender, tq, hnaPrefix[] / hnaPrefixLength[]; 20 B + 5 B per HNA entry.
-%  - Every node sends an OGM every ogmInterval (+ jitter); neighbors rebroadcast, so OGMs flood.
-%  - Sliding window of windowSize seqNums per (originator, neighbor); 16-bit wrap-around.
-%  - RQ / EQ definitions, why EQ = RQ * TQ, then (1) with TQ_max = 255.
-%  - Path TQ and hop penalty, (2) and (3).
-%  - Route choice: highest path TQ averaged over the tqAverageWindow seqNums before the newest
-%    one, missing = 0, newest skipped; tqHysteresis; contrast with RIP.
-\todo{background text (Deniz, \#17): OGM, sliding window, RQ/EQ, path TQ, route choice}
+Every node broadcasts an OGM every \param{ogmInterval} seconds (default~1\,s) plus a random jitter in $[0, \param{ogmJitter}]$ to avoid collisions. Each OGM has a 20-byte fixed header (\texttt{version}=4, \texttt{directLink}, \texttt{unidirectional}, \texttt{ttl}, 16-bit \texttt{seqNum}, \texttt{originator}, \texttt{prevSender}, and \texttt{tq}) plus 5\,bytes per optional HNA entry (\texttt{hnaPrefix[]}, \texttt{hnaPrefixLength[]}). Neighbors relay OGMs according to the forwarding rules so they flood the mesh; hearing originator~$O$'s OGM from neighbor~$N$ makes~$N$ a candidate next hop toward~$O$.
 
+For each $(\text{originator}, \text{neighbor})$ pair, a node keeps a sliding window of the last \param{windowSize} (default~64) sequence numbers, using modular arithmetic to handle 16-bit wrap-around. The packet count is the number of sequence numbers received in that window.
+
+For a direct neighbor~$N$, the node tracks receive quality $\mathrm{RQ}(N)$ (fraction of $N$'s own OGMs heard directly) and echo quality $\mathrm{EQ}(N)$ (fraction of the node's own OGMs echoed back by~$N$). Since an echo requires both directions to work, $\mathrm{EQ} = \mathrm{RQ} \times \mathrm{TQ}$, giving the local transmit quality on a $0$--$255$ integer scale ($\TQmax = 255$):
 \begin{equation}
   \TQlocal(N) = \min\!\left(1, \frac{\mathrm{EQ}(N)}{\mathrm{RQ}(N)}\right)\cdot\TQmax
   \label{eq:tqlocal}
 \end{equation}
+
+Originators send their own OGMs with $\TQ = \TQmax$. Upon receiving an OGM for~$O$ via~$N$, a node computes the path quality $\TQpath$ in~\eqref{eq:tqpath} and applies \param{hopPenalty} (default~15) before rebroadcasting in~\eqref{eq:tqfwd}:
 \begin{equation}
   \TQpath = \frac{\TQ_{\mathrm{OGM}}\cdot\TQlocal(N)}{\TQmax}
   \label{eq:tqpath}
@@ -50,3 +39,5 @@ organization}
   \TQfwd = \frac{\TQpath\cdot(\TQmax - \param{hopPenalty})}{\TQmax}
   \label{eq:tqfwd}
 \end{equation}
+
+The best next hop toward~$O$ is the neighbor with the highest $\TQpath$ averaged over the \param{tqAverageWindow} (default~16) sequence numbers before the newest one (missing entries count as~0, and the newest is skipped because other copies may still be in flight). A node only switches next hops if the gain is at least \param{tqHysteresis} (default~20) to prevent flapping. This lets a longer route with clean links beat a shorter route with a lossy link.

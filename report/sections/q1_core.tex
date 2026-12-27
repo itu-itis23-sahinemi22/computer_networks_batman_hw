@@ -2,30 +2,42 @@
 % III. Q1 CORE IMPLEMENTATION (45 pts)  Owner: Emir (#18)    Budget: ~2.5-3 pages
 % ============================================================================
 % Facts and numbers: report/notes/q1_experiments.md. 10 seeds per configuration, mean +/- 95% CI.
-% Must answer: why TQ and hop count choose different paths in Q1_Diamond; how ogmInterval and
-% windowSize trade convergence / reaction time against overhead.
 \section{Q1: Core Protocol Evaluation}
 \label{sec:q1}
 
+All tests in this section use 10 seeds per configuration. For each configuration we provide both the mean and the
+95~percent confidence interval (CI), calculated across the seeds using the Student-$t$ distribution. The radio is
+802.11g, operating at 6\,Mbps and 20\,mW with log-normal shadowing. With these settings almost all packets are received
+up to 120\,m, and around 36~percent are received at 220\,m.
+
 \subsection{Verification in Qtenv}
 \label{sec:q1-qtenv}
-% Screenshots required by the assignment: network in Qtenv, routing table of one node.
-\todo{describe the screenshots (Emir, \#18)}
+
+Fig.~\ref{fig:qtenv} illustrates the grid scenario in Qtenv. There are 25 nodes in Fig.~\ref{fig:qtenv-grid} with a
+spacing of 100\,m. Fig.~\ref{fig:qtenv-rt} shows the routing table maintained by \texttt{node[0]} after 53.7\,s. There
+are 24 host routes, one to each of the other nodes. As no static or subnet routes are defined, all routes originate from
+our protocol. For each route, one of the three nearest neighbors is used as the next hop; these are \texttt{node[1]}
+(\texttt{10.0.0.2}), \texttt{node[5]} (\texttt{10.0.0.6}) and \texttt{node[6]} (\texttt{10.0.0.7}). The leading question
+marks are not an error. INET displays them for route types which do not have an abbreviation, and the MANET type does not
+have one.
 
 \begin{figure}[!t]
 \centering
-\subfloat[Q1\_Grid network]{\plot{0.48\columnwidth}{Qtenv_Q1_Grid_network.png}\label{fig:qtenv-grid}}
-\hfil
-\subfloat[Routing table of one node]{\plot{0.48\columnwidth}{Qtenv_Q1_Grid_routing_table.png}\label{fig:qtenv-rt}}
+\subfloat[Q1\_Grid network]{\plot{\columnwidth}{Qtenv_Q1_Grid_network.png}\label{fig:qtenv-grid}}
+\\
+\subfloat[Routing table of \texttt{node[0]}]{\plot{0.8\columnwidth}{Qtenv_Q1_Grid_routing_table_crop.png}\label{fig:qtenv-rt}}
 \caption{Qtenv screenshots of the Q1\_Grid scenario.}
 \label{fig:qtenv}
 \end{figure}
 
 \subsection{Q1\_Chain: Convergence Time}
 \label{sec:q1-chain}
-% 6 nodes, 100 m apart, ogmInterval in {0.5, 1, 2} s. Define convergence time ("all routes
-% exist"); explain why it takes several OGM intervals (newest seqNum skipped, echo needed).
-\todo{Chain results (Emir, \#18)}
+
+There are 6 nodes in the chain with a spacing of 100\,m. We define the convergence time as the time until each node has
+routes to all five other nodes. As illustrated in Fig.~\ref{fig:chain-conv}, the network converges after
+$3.43 \pm 0.52$\,s for an OGM interval of 0.5\,s, $6.15 \pm 0.60$\,s for 1\,s and $13.35 \pm 3.11$\,s for 2\,s. In all
+three cases convergence takes between 6 and 7 OGM intervals, which demonstrates that the convergence time scales with the
+OGM interval.
 
 \begin{figure}[!t]
 \centering
@@ -36,11 +48,24 @@
 \label{fig:chain}
 \end{figure}
 
+A single OGM is not enough to establish a route, for three reasons. First, a link has a local TQ of zero until one of the
+node's own OGMs has been echoed by the neighbor. Second, the average omits the most recent sequence number, so a usable TQ
+only becomes available after a subsequent OGM has been received. Third, a node only forwards the OGM of a distant
+originator if it arrived via its best next hop, which requires a route to that originator first. Routes are hence
+established hop by hop along the chain. With an interval of 1\,s, all nodes have heard of each other after
+$4.80 \pm 0.59$\,s, more than one second before the final route is established.
+
+The price of a short interval is overhead. For intervals of 0.5, 1 and 2\,s, each node transmits $561 \pm 3$, $276 \pm 1$
+and $134 \pm 1$\,B/s, respectively (Fig.~\ref{fig:chain-ovh}). Halving the interval approximately halves the time taken to
+establish the routes but doubles the overhead.
+
 \subsection{Q1\_Diamond: TQ Versus Hop Count}
 \label{sec:q1-diamond}
-% Chosen path and TQ values, path RIP would choose, delivery ratio and delay of A -> D.
-% Explain why TQ and hop count disagree. Source: Q1_Diamond_tq_paths.csv, q1_experiments.md.
-\todo{Diamond results and explanation (Emir, \#18)}
+
+Node A sends a UDP flow to node D. There is a two-hop route A--B--D, but the B--D link is 220\,m long and drops most packets.
+An alternative three-hop route A--C1--C2--D has all links under 120\,m. Moreover, there is another good three-hop route,
+A--B--C2--D, since the B--C2 link is only around 125\,m long. Table~\ref{tab:diamond} shows the results. The path shares are
+measured after $t = 20$\,s, when the data begins to flow.
 
 \begin{table}[!t]
 \caption{Q1\_Diamond: Path Choice and TQ Values Toward D}
@@ -51,22 +76,46 @@
 \hline
 \textbf{Quantity} & \textbf{Mean $\pm$ 95\% CI} \\
 \hline
-Share of time on A--C1--C2--D & \todo{} \\
-Share of time on A--B--C2--D  & \todo{} \\
-Share of time on A--B--D (RIP choice) & \todo{} \\
-$\TQlocal$ B$\rightarrow$D (220 m) & \todo{} \\
-Average TQ at A via C1 / via B & \todo{} \\
-A$\rightarrow$D delivery ratio & \todo{} \\
-A$\rightarrow$D mean delay & \todo{} \\
+Share of time on A--C1--C2--D & $61 \pm 21\%$ \\
+Share of time on A--B--C2--D  & $39 \pm 21\%$ \\
+Share of time on A--B--D (RIP choice) & $0\%$ \\
+$\TQlocal$ B$\rightarrow$D (220 m) & $97 \pm 29$ \\
+Average TQ at B via C2 / via D & $229 \pm 5$ / $30 \pm 9$ \\
+Average TQ at A via C1 / via B & $170 \pm 12$ / $166 \pm 14$ \\
+A$\rightarrow$D delivery ratio & 800/801 in every run \\
+A$\rightarrow$D mean delay & $2.724 \pm 0.003$ ms \\
 \hline
 \end{tabular}
 \end{table}
 
+RIP only considers the number of hops. It would select a two-hop route such as A--B--D and send all packets over the lossy
+B--D link. Our implementation never uses this route. Node B selects C2 as its next hop toward D, with an average TQ of
+$229 \pm 5$, despite also receiving OGMs directly from D. The direct link only achieves an average of $30 \pm 9$.
+
+TQ and hop count provide different information. For the hop count, a link simply exists or does not exist, and just one
+received message is sufficient for it to become available. In contrast, TQ indicates how reliable a link is, and it
+penalizes the link from B to D twice. First, D fails to receive many of B's OGMs, so few echoes are returned and the
+local TQ is just $97 \pm 29$. Second, B also fails to receive many of D's OGMs, and every missing sequence number
+contributes zero to the average. Adding an extra hop via C2 incurs just the hop penalty of around 6~percent, which is
+significantly less than the loss on the long B--D link.
+
+Both three-hop routes are equally suitable. The two averages at node A, $170 \pm 12$ via C1 and $166 \pm 14$ via B,
+differ by less than their confidence intervals. Node A alternates between the routes whenever the difference reaches the
+hysteresis value of 20, hence the wide confidence intervals of the path shares. The data flow is unaffected by this. In
+every run, 800 out of 801 packets are delivered, and the mean end-to-end delay is 2.72\,ms.
+
+Had there been no packet losses, the average at A would have been around 220. The lower values result from the rule that
+a node forwards each sequence number just once (Section~\ref{sec:design-rules}). On occasion, B and C1 receive an OGM
+directly from D over their long links of about 220\,m and forward this copy with its low TQ. The better copy arrives
+later via C2 and is then not forwarded. This reduces both averages at A but does not affect the avoidance of the lossy
+B--D link.
+
 \subsection{Q1\_Grid: Overhead Versus ogmInterval and windowSize}
 \label{sec:q1-grid}
-% 5x5 grid, ogmInterval in {0.5, 1, 2} s, windowSize in {16, 64, 128}. Overhead (B/s per node),
-% upper bound 25 * 48 B / ogmInterval; state the 60 s window-fill limit.
-\todo{Grid results (Emir, \#18)}
+
+There are 25 nodes in the grid with a spacing of 100\,m. We determined the overhead for three OGM intervals and three
+window sizes (Fig.~\ref{fig:grid-ovh}). With a window size of 64, each node transmits $2153 \pm 7$, $1095 \pm 4$ and
+$538 \pm 3$\,B/s for OGM intervals of 0.5, 1 and 2\,s, respectively.
 
 \begin{figure}[!t]
 \centering
@@ -77,8 +126,40 @@ A$\rightarrow$D mean delay & \todo{} \\
 \label{fig:grid}
 \end{figure}
 
+The overhead is inversely proportional to the OGM interval. As discussed in Section~\ref{sec:design-rules}, each node can
+transmit at most one 48-byte packet per originator and interval, resulting in a maximum of 2400, 1200 and 600\,B/s for 25
+nodes. Our results are around 90~percent of this bound. The remaining 10~percent is missing since some OGMs are lost,
+while others do not arrive from the best next hop and are therefore not forwarded.
+
+The window size does not affect the overhead. For a given OGM interval, the results of the three window sizes practically
+coincide. The window is only used to assess links and does not affect the number of OGMs transmitted.
+
+However, the window size does affect route stability (Fig.~\ref{fig:grid-rc}). At an OGM interval of 0.5\,s, a window of
+16 produces $91.6 \pm 0.6$ route changes per node per minute, compared with $74.7 \pm 1.6$ for a window of 64. A smaller
+window contains fewer samples, hence the local TQ becomes noisier and the hysteresis is exceeded more frequently.
+
+Windows of 64 and 128 produce very similar results, and for intervals of 1 and 2\,s the results are identical. This is a
+limitation of the experiment, since each simulation only lasts 60\,s. For an OGM interval of 1\,s, no node can receive
+more than about 60 sequence numbers from any one originator, so neither window is ever filled. Even at 0.5\,s, a window
+of 128 would require about 64\,s to fill. A longer simulation would be needed to distinguish between the two windows.
+
 \subsection{Trade-off Between Convergence, Reaction Time and Overhead}
 \label{sec:q1-tradeoff}
-% Required answer: ogmInterval vs convergence/reaction/overhead; windowSize vs stability and
-% reaction; originatorTimeout independent of both.
-\todo{trade-off discussion (Emir, \#18)}
+
+The OGM interval controls convergence, reaction time and overhead simultaneously. Convergence requires a roughly fixed
+number of intervals, around 6 to 7 in the chain, so a shorter interval produces quicker convergence. Similarly, the
+reaction to a deteriorating link depends on the interval, since the path TQ is averaged over 16 sequence numbers. For
+intervals of 0.5, 1 and 2\,s, this represents 8, 16 and 32\,s of history, respectively. The overhead increases with the
+inverse of the interval. Halving the interval from 1\,s to 0.5\,s in the grid therefore shortens the convergence time from
+6.3\,s to 3.7\,s, halves the history of the average and doubles the overhead from 1095 to 2153\,B/s per node.
+
+The window size does not affect the overhead, but it trades stability against reaction time. A larger window provides more
+samples, which improves the stability of the local TQ and reduces route changes. It also retains old information for
+longer. Should a link deteriorate, RQ and EQ only forget its good period after \param{windowSize} intervals. However, the
+path TQ is also averaged over 16 sequence numbers, so the window size is not the only limit on the reaction time. Neither
+does the window size affect the convergence time of the grid, which remains at 3.7, 6.3 and 13.4\,s for intervals of 0.5,
+1 and 2\,s, respectively.
+
+The reaction time to a changing link is derived from the algorithm and was not measured here. When an entire node fails
+(Section~\ref{sec:q3-failure}), a further parameter, \param{originatorTimeout}, comes into play. It removes a silent next
+hop after 10\,s and is independent of both the OGM interval and the window size.

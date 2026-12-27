@@ -23,7 +23,7 @@
 % ---------------------------------------------------------------- helpers
 % \finaltrue hides every \todo note (set it only when the text is complete).
 \newif\iffinal
-\finalfalse
+\finaltrue
 \newcommand{\todo}[1]{\iffinal\else{\color{red}\footnotesize[TODO: #1]}\fi}
 
 % \plot{<width>}{<file in figures/>}: includes the figure, or a framed placeholder if the file
@@ -49,8 +49,8 @@
 
 \author{Emir~\c{S}ahin and Deniz~K\"{u}lt\"{u}r%
 \thanks{BLG 422E Computer Networks, Istanbul Technical University, Fall 2026, Group 47.}%
-\thanks{E.~\c{S}ahin (student no.\ \todo{number}, sahinemi22@itu.edu.tr) and
-D.~K\"{u}lt\"{u}r (student no.\ \todo{number}, kultur22@itu.edu.tr).}}
+\thanks{E.~\c{S}ahin (student no. {150220072}, sahinemi22@itu.edu.tr) and
+D.~K\"{u}lt\"{u}r (student no. {150220080}, kultur22@itu.edu.tr).}}
 
 \markboth{BLG 422E Computer Networks Project, Group 47, December 2026}%
 {\c{S}ahin and K\"{u}lt\"{u}r: \batman{} IV in OMNeT++/INET}
@@ -58,11 +58,8 @@ D.~K\"{u}lt\"{u}r (student no.\ \todo{number}, kultur22@itu.edu.tr).}}
 \maketitle
 
 \begin{abstract}
-% Owner: shared (#20), written last. About 150-200 words, one paragraph:
-%   what was built (layer-3 B.A.T.M.A.N. IV in OMNeT++ 6.4.0 / INET 4.7.0, OGMs over UDP 4305,
-%   /32 MANET routes), the two extensions (HNA gateway, asymmetric penalty), the comparison
-%   against AODV and DSDV (density, speed, failure, ogmInterval) and the 2-3 key numbers.
-\todo{abstract, written last (shared, \#20)}
+B.A.T.M.A.N. IV is a proactive routing protocol for wireless mesh networks. Nodes determine the best next hop to every other node but do not have information about the complete network. We implemented this protocol as a layer-3 routing daemon in OMNeT++ 6.4.0 with the INET 4.7.0 framework. Nodes flood originator messages (OGMs) over UDP, assess their links by transmission quality (TQ) and add host routes to the IPv4 routing table. Two further features were introduced: a gateway which provides access to a wired network and a penalty for asymmetric links. In a diamond topology, B.A.T.M.A.N. successfully avoids a lossy 220 m link which would be selected using a hop-count metric, and delivers 800 out of 801 packets. We then compared B.A.T.M.A.N. with the AODV and DSDV modules of INET for varying numbers of nodes and speeds and also for the failure of a relay node. At least 10 random seeds were used for each data point. For 30 static nodes, B.A.T.M.A.N. delivers 99.9 percent of the packets, better than both AODV (80.8 percent) and DSDV (81.5 percent), but transmits 22.5 times as many control bytes as AODV. At 20 m/s the confidence intervals of the three protocols overlap, so there is no clear difference in delivery ratio. Following a relay node failure, B.A.T.M.A.N. takes 8.6 s on average to recover, much longer than AODV (1.2 s) and DSDV (2.3 s). Furthermore, there is no single OGM interval which works best at all speeds.
+
 \end{abstract}
 
 \begin{IEEEkeywords}

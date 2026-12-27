@@ -3,6 +3,21 @@
 % ============================================================================
 \section{Conclusion}
 \label{sec:conclusion}
-% One paragraph: what works (Q1, Q2), the main comparison findings (Q3), limits of the study
-% (e.g. 60 s runs do not fill windowSize 64/128 in Q1_Grid; INET DSDV is simplified).
-\todo{conclusion (shared, \#20)}
+
+We have implemented \batman{}~IV as a layer-3 routing daemon in OMNeT++ and INET. In the chain, diamond and grid networks,
+each node finds routes to all other nodes, and these routes can be used by standard INET applications. The diamond network
+shows the main benefit of the TQ metric: the protocol favors a longer path with good links over a shorter one with a lossy
+link. Furthermore, the gateway extension enables access to a wired network from the mesh without static routes in the mesh
+nodes. Finally, the asymmetric penalty corrects the rating of links which work well in only one direction.
+
+The comparison shows that there is no perfect protocol. \batman{} delivers more packets than both AODV and DSDV in static
+and slowly moving networks and has the lowest delay. However, it incurs the greatest overhead, which increases with the
+square of the number of nodes, and it has the slowest recovery after a node failure. Both weaknesses result from its
+design. It floods the messages of all nodes continuously and relies on the past behavior of a link. While this history is
+helpful for lossy yet stable links, it becomes a disadvantage when nodes move rapidly or fail. The OGM interval can shift
+this balance, but there is no optimal setting for all speeds.
+
+The study has some limitations. The grid simulations were too short to fill the larger windows. We held
+\param{originatorTimeout} fixed, although it dominates the recovery time and probably causes packet losses at long OGM
+intervals. Furthermore, the DSDV module of INET is a simplified version of the protocol, so our results do not precisely
+represent the original. Adapting \param{originatorTimeout} to the OGM interval would be a logical next step.
