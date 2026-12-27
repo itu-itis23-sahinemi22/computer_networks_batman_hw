@@ -12,18 +12,18 @@
 \subsection{Common Setup and Metrics}
 \label{sec:q3-setup}
 
-We compare our \batman{} IV daemon against INET's reactive \texttt{Aodv}~\cite{aodv} and proactive, hop-count-based \texttt{Dsdv}~\cite{dsdv} on the \texttt{Q3\_Mesh} network (Table~\ref{tab:q3-setup}). All protocols share the same $600\,\text{m} \times 600\,\text{m}$ arena, IEEE 802.11g ad-hoc PHY/MAC (6\,Mbps, 20\,mW, log-normal shadowing with $\alpha=2.5$ and $\sigma=2$), five UDP CBR flows (\texttt{host[i]}$\rightarrow$\texttt{host[i+5]} for $i=0,\dots,4$, sending 512\,B every 100\,ms after a uniform start in $[20,25]$\,s), and random seeds (\texttt{seed-set = \$\{repetition\}}). Only \param{routerType} changes between runs (\texttt{BatmanRouter}, \texttt{AodvRouter}, \texttt{DsdvRouter}). Each run lasts 300\,s with the first 30\,s excluded as warm-up, leaving a 270\,s measurement interval. In \texttt{Q3\_Mobility}, the 0\,m/s baseline reuses the 30-node static runs of \texttt{Q3\_Density}.
+In this section, we compare our \batman{}~IV implementation against INET's reactive \texttt{Aodv}~\cite{aodv} and proactive, hop-count-based \texttt{Dsdv}~\cite{dsdv} on the \texttt{Q3\_Mesh} network (Table~\ref{tab:q3-setup}). All three protocols run on the exact same $600\,\text{m} \times 600\,\text{m}$ area with IEEE~802.11g ad-hoc radios (6\,Mbps, 20\,mW, log-normal shadowing with $\alpha = 2.5$ and $\sigma = 2$), five UDP CBR flows (\texttt{host[i]}$\rightarrow$\texttt{host[i+5]} for $i = 0, \dots, 4$, sending 512\,B every 100\,ms after a uniform start time in $[20, 25]$\,s), and the same seeds (\texttt{seed-set = \$\{repetition\}}). Only \param{routerType} changes between runs (\texttt{BatmanRouter}, \texttt{AodvRouter}, \texttt{DsdvRouter}). Each simulation runs for 300\,s, and the first 30\,s are excluded as warm-up, giving a 270\,s measurement window. In \texttt{Q3\_Mobility}, the 0\,m/s point reuses the 30-node static runs from \texttt{Q3\_Density}.
 
-We extract five metrics from each run with \texttt{opp\_scavetool} and our Python analysis scripts (\texttt{metrics.py} and \texttt{stats\_utils.py} under \texttt{scripts/}):
+We inspect the generated scalar and vector outputs in the OMNeT++ IDE Result Analysis tool (Fig.~\ref{fig:result-analysis}) and export them with \texttt{opp\_scavetool} to compute five metrics using our Python scripts (\texttt{metrics.py} and \texttt{stats\_utils.py}):
 \begin{enumerate}
-  \item \emph{Packet delivery ratio (PDR):} total UDP packets received across \texttt{host[5..9]} divided by total UDP packets sent by \texttt{host[0..4]} over $t \in [30,300]$\,s.
-  \item \emph{Mean end-to-end delay:} packet-count-weighted average of \texttt{endToEndDelay} over all delivered UDP packets at the five sinks, reported in milliseconds.
-  \item \emph{Routing overhead and normalized overhead:} network-wide control bytes handed to IPv4---recorded by the provided \texttt{ControlOverheadMeter} module on UDP port 4305 (\batman{}), UDP port 654 (AODV), and IP protocol MANET (DSDV), including 8\,B UDP (where used) and 20\,B IPv4 headers---divided by the 270\,s effective window (B/s) and by total delivered UDP payload bytes (dimensionless control-to-data ratio).
-  \item \emph{Route recovery time:} time from relay shutdown ($t=120$\,s) until affected flows resume delivery (defined in detail in Section~\ref{sec:q3-failure}).
-  \item \emph{Route changes per node per minute:} for \batman{}, the sum of \texttt{routeChanged} events across all nodes; for DSDV, the sum of IPv4 routing-table \texttt{routeAdded}, \texttt{routeChanged}, and \texttt{routeDeleted} signals for MANET routes captured by \texttt{RouteChangeMeter}; both divided by $N \times (270/60)$ node-minutes. AODV is omitted per the assignment specification.
+  \item \emph{Packet delivery ratio (PDR):} total UDP packets received by \texttt{host[5..9]} divided by total UDP packets sent by \texttt{host[0..4]} over $t \in [30, 300]$\,s.
+  \item \emph{Mean end-to-end delay:} packet-weighted average of \texttt{endToEndDelay} over all delivered UDP packets at the five sinks, in milliseconds.
+  \item \emph{Routing overhead and normalized overhead:} total control bytes handed to IPv4 across the whole network, recorded by the provided \texttt{ControlOverheadMeter} module on UDP port 4305 (\batman{}), UDP port 654 (AODV), and IP protocol MANET (DSDV), including 8\,B UDP (when used) and 20\,B IPv4 headers. We report both bytes per second (divided by 270\,s) and normalized overhead (control bytes divided by delivered UDP payload bytes).
+  \item \emph{Route recovery time:} time from relay shutdown ($t = 120$\,s) until the affected flows start delivering packets again (details in Section~\ref{sec:q3-failure}).
+  \item \emph{Route changes per node per minute:} for \batman{}, the sum of \texttt{routeChanged} counts over all nodes; for DSDV, the sum of IPv4 routing-table \texttt{routeAdded}, \texttt{routeChanged}, and \texttt{routeDeleted} signals for MANET routes collected by \texttt{RouteChangeMeter}. Both are divided by $N \times (270/60)$ node-minutes. AODV is not plotted for this metric, as specified in the assignment.
 \end{enumerate}
 
-Every data point in the figures and tables reports the sample mean across seeds together with its 95\% confidence interval computed from the Student-$t$ distribution ($\bar{x} \pm t_{0.975,\,n-1}\,s/\sqrt{n}$, with $n=10$ seeds in \texttt{Q3\_Density}, \texttt{Q3\_Mobility}, and \texttt{Q3\_OgmInterval}/\texttt{Q3\_OgmSpeed}, and $n=30$ in \texttt{Q3\_Failure}).
+All plots and numbers report the mean across seeds with a 95\% confidence interval based on the Student-$t$ distribution ($\bar{x} \pm t_{0.975,\,n-1}\,s/\sqrt{n}$, using $n = 10$ seeds for \texttt{Q3\_Density}, \texttt{Q3\_Mobility}, and \texttt{Q3\_OgmInterval}/\texttt{Q3\_OgmSpeed}, and $n = 30$ for \texttt{Q3\_Failure}).
 
 \begin{table}[!t]
 \caption{Common Q3 Simulation Setup (Network \texttt{Q3\_Mesh})}
@@ -51,19 +51,18 @@ Seeds           & 10 per point (30 for \texttt{Q3\_Failure}) \\
 \begin{figure}[!t]
 \centering
 \plot{\columnwidth}{IDE_result_analysis.png}
-\caption{Result analysis screenshot.}
+\caption{OMNeT++ IDE result analysis view (\texttt{Q3\_Density.anf}, Browse Data -- Scalars) showing \texttt{routingControlBytes:sum} scalars recorded by \texttt{Q3\_Mesh.overheadMeter}.}
 \label{fig:result-analysis}
 \end{figure}
-\todo{add \texttt{figures/IDE\_result\_analysis.png} (result analysis screenshot, required by the assignment)}
 
 \subsection{Node Count}
 \label{sec:q3-density}
 
-Figure~\ref{fig:q3-density} summarizes static-network performance across $N \in \{10, 20, 30, 40\}$ nodes (10 seeds per point). At $N=10$, random placements over $600\,\text{m}\times 600\,\text{m}$ leave several source--destination pairs partitioned or bridged only by weak links, so all three protocols suffer low delivery ratios: \batman{} achieves $0.746 \pm 0.126$, compared with $0.582 \pm 0.128$ for DSDV and $0.578 \pm 0.140$ for AODV (Fig.~\ref{fig:q3-density-pdr}). Once the mesh becomes well connected at $N \ge 20$, \batman{} reaches near-lossless delivery ($0.993 \pm 0.010$ at $N=20$, $0.999 \pm 0.002$ at $N=30$, and $0.997 \pm 0.003$ at $N=40$). In contrast, both AODV ($0.779 \pm 0.102$ to $0.810 \pm 0.098$) and DSDV ($0.817 \pm 0.054$ down to $0.798 \pm 0.047$) plateau near 80\% delivery.
+Figure~\ref{fig:q3-density} shows the results of the static node-count sweep for $N \in \{10, 20, 30, 40\}$ (10 seeds per point). With only $N = 10$ nodes spread over $600\,\text{m} \times 600\,\text{m}$, the topology is sparse and some source--destination pairs end up disconnected or connected only through weak links. Because of this, PDR is low for every protocol: \batman{} gets $0.746 \pm 0.126$, DSDV gets $0.582 \pm 0.128$, and AODV gets $0.578 \pm 0.140$ (Fig.~\ref{fig:q3-density-pdr}). Once there are at least 20 nodes, the network is well connected and \batman{} delivers almost every packet ($0.993 \pm 0.010$ at $N = 20$, $0.999 \pm 0.002$ at $N = 30$, and $0.997 \pm 0.003$ at $N = 40$). AODV and DSDV stay around 80\% instead: AODV ranges from $0.779 \pm 0.102$ to $0.810 \pm 0.098$, and DSDV goes slightly down from $0.817 \pm 0.054$ to $0.798 \pm 0.047$.
 
-Delay follows a similar ordering (Fig.~\ref{fig:q3-density-delay}). \batman{} keeps mean end-to-end delay between $4.5 \pm 1.2$\,ms ($N=20$) and $6.4 \pm 1.0$\,ms ($N=40$) because frames traverse clean links on their first MAC attempt. DSDV delay triples with density, from $11.8 \pm 4.6$\,ms ($N=10$) to $36.3 \pm 9.2$\,ms ($N=40$), reflecting heavier 802.11 retransmissions over long marginal hops. AODV incurs very large delays on sparse graphs ($598.3 \pm 407.7$\,ms at $N=10$ and $211.5 \pm 243.7$\,ms at $N=20$) because it buffers data packets while repeating route discoveries over fragile paths, before settling to $74.6 \pm 33.3$\,ms ($N=30$) and $69.5 \pm 45.9$\,ms ($N=40$).
+Mean end-to-end delay shows a similar gap (Fig.~\ref{fig:q3-density-delay}). \batman{} stays low at all densities, between $4.5 \pm 1.2$\,ms ($N = 20$) and $6.4 \pm 1.0$\,ms ($N = 40$), since it routes over reliable links where packets succeed without many MAC retries. DSDV's delay roughly triples as nodes are added, going from $11.8 \pm 4.6$\,ms ($N = 10$) to $36.3 \pm 9.2$\,ms ($N = 40$), because denser graphs give it more long, marginal links that trigger 802.11 retransmissions. AODV has very high delay and wide confidence intervals on sparse networks ($598.3 \pm 407.7$\,ms at $N = 10$ and $211.5 \pm 243.7$\,ms at $N = 20$) since it queues data packets while retrying route discovery over weak or broken paths; at $N = 30$ and $N = 40$, its delay drops to $74.6 \pm 33.3$\,ms and $69.5 \pm 45.9$\,ms.
 
-Control overhead separates proactive and reactive designs sharply (Figs.~\ref{fig:q3-density-ovh} and \ref{fig:q3-density-norm}). \batman{} overhead grows quadratically from $3037 \pm 503$\,B/s (normalized $0.160 \pm 0.015$) at $N=10$ to $63268 \pm 1027$\,B/s ($2.478 \pm 0.035$) at $N=40$, staying at 82--84\% of its $N^2 \times 48$\,B/s single-rebroadcast upper bound for $N \ge 20$. DSDV scales quadratically at a lower level, from $532 \pm 76$\,B/s ($0.037 \pm 0.005$) to $14163 \pm 164$\,B/s ($0.698 \pm 0.048$). Reactive AODV stays nearly flat ($918 \pm 316$\,B/s to $1652 \pm 1457$\,B/s; normalized $0.071$--$0.087$), delivering the lowest overhead for all $N \ge 20$. Finally, Fig.~\ref{fig:q3-density-rc} shows \batman{} recording $5.6 \pm 2.4$ to $40.3 \pm 4.1$ route changes/node/min across $N=10$--$40$, whereas DSDV climbs linearly from $153.5 \pm 25.4$ to $1156.3 \pm 13.7$ events/node/min due to the delete-then-add refresh artifact analyzed in Section~\ref{sec:q3-dsdv}.
+The overhead plots highlight the cost of proactive flooding (Figs.~\ref{fig:q3-density-ovh} and~\ref{fig:q3-density-norm}). \batman{} overhead increases quadratically from $3037 \pm 503$\,B/s (normalized $0.160 \pm 0.015$) at $N = 10$ to $63268 \pm 1027$\,B/s ($2.478 \pm 0.035$) at $N = 40$, sitting at about 82--84\% of its $N^2 \times 48$\,B/s single-rebroadcast bound for $N \ge 20$. DSDV also scales quadratically, though lower than \batman{}, going from $532 \pm 76$\,B/s ($0.037 \pm 0.005$) to $14163 \pm 164$\,B/s ($0.698 \pm 0.048$). Reactive AODV remains nearly flat across node counts ($918 \pm 316$\,B/s to $1652 \pm 1457$\,B/s; normalized $0.071$--$0.087$) and has the lowest overhead for $N \ge 20$. In Fig.~\ref{fig:q3-density-rc}, \batman{} logs $5.6 \pm 2.4$ to $40.3 \pm 4.1$ route changes/node/min from $N = 10$ to $40$, whereas DSDV climbs linearly from $153.5 \pm 25.4$ to $1156.3 \pm 13.7$ events/node/min due to INET's delete-then-add refresh behavior, which we explain in Section~\ref{sec:q3-dsdv}.
 
 \begin{figure*}[!t]
 \centering
@@ -83,9 +82,9 @@ Control overhead separates proactive and reactive designs sharply (Figs.~\ref{fi
 \subsection{Maximum Speed}
 \label{sec:q3-mobility}
 
-Figure~\ref{fig:q3-mobility} evaluates mobility with 30 nodes under \texttt{RandomWaypointMobility} (5\,s pause time) for maximum speeds of 0, 2, 5, 10, and 20\,m/s. \batman{} maintains the highest mean PDR and lowest mean delay at every tested speed (Figs.~\ref{fig:q3-mobility-pdr} and \ref{fig:q3-mobility-delay}): PDR declines smoothly from $0.999 \pm 0.002$ (0\,m/s) and $0.996 \pm 0.002$ (2\,m/s) to $0.978 \pm 0.011$ (5\,m/s), $0.941 \pm 0.022$ (10\,m/s), and $0.861 \pm 0.038$ (20\,m/s), while delay grows from $4.8 \pm 1.2$\,ms to $18.1 \pm 4.7$\,ms. Notably, both AODV and DSDV achieve higher PDR at 2\,m/s than when stationary ($0.808 \pm 0.096 \rightarrow 0.930 \pm 0.054$ for AODV; $0.815 \pm 0.037 \rightarrow 0.881 \pm 0.017$ for DSDV), because slow movement breaks persistent bad shadowing placements present in static seeds. Above 2\,m/s, both degrade with speed, reaching $0.847 \pm 0.039$ (AODV) and $0.832 \pm 0.022$ (DSDV) at 20\,m/s, where the 95\% confidence intervals of all three protocols overlap. AODV delay mirrors this pattern, dipping from $74.6 \pm 33.3$\,ms (0\,m/s) to $38.1 \pm 23.9$\,ms (2\,m/s) before climbing to $111.3 \pm 41.4$\,ms at 20\,m/s; DSDV delay rises steadily from $27.2 \pm 6.3$\,ms to $41.2 \pm 7.6$\,ms.
+Figure~\ref{fig:q3-mobility} shows the mobility sweep with 30 nodes using \texttt{RandomWaypointMobility} (5\,s pause time) and maximum speeds of 0, 2, 5, 10, and 20\,m/s. \batman{} keeps the highest mean PDR and the lowest mean delay across all speeds (Figs.~\ref{fig:q3-mobility-pdr} and~\ref{fig:q3-mobility-delay}). Its PDR decreases gradually from $0.999 \pm 0.002$ (0\,m/s) and $0.996 \pm 0.002$ (2\,m/s) to $0.978 \pm 0.011$ (5\,m/s), $0.941 \pm 0.022$ (10\,m/s), and $0.861 \pm 0.038$ (20\,m/s), while its delay rises from $4.8 \pm 1.2$\,ms to $18.1 \pm 4.7$\,ms. An interesting result is that both AODV and DSDV actually have better PDR at 2\,m/s than in the static 0\,m/s runs ($0.808 \pm 0.096$ to $0.930 \pm 0.054$ for AODV, and $0.815 \pm 0.037$ to $0.881 \pm 0.017$ for DSDV). Slow motion helps nodes move out of bad static positions where a flow was stuck on a poor link. Above 2\,m/s, both protocols lose packets faster as links break more often, dropping to $0.847 \pm 0.039$ (AODV) and $0.832 \pm 0.022$ (DSDV) at 20\,m/s, where the 95\% confidence intervals of all three protocols overlap. AODV delay shows the same dip at 2\,m/s, dropping from $74.6 \pm 33.3$\,ms to $38.1 \pm 23.9$\,ms before rising to $111.3 \pm 41.4$\,ms at 20\,m/s, while DSDV delay climbs from $27.2 \pm 6.3$\,ms to $41.2 \pm 7.6$\,ms.
 
-Control traffic exhibits three opposite trends with speed (Figs.~\ref{fig:q3-mobility-ovh} and \ref{fig:q3-mobility-norm}). From 2 to 20\,m/s, AODV overhead increases $4.1\times$ ($879 \pm 318$\,B/s to $3597 \pm 970$\,B/s; normalized $0.037 \pm 0.014$ to $0.167 \pm 0.048$), DSDV stays nearly constant ($7361 \pm 59$\,B/s to $7465 \pm 55$\,B/s; normalized $0.327$ to $0.351$), and \batman{} \emph{decreases} by 21.4\% ($37354 \pm 523$\,B/s to $29351 \pm 894$\,B/s; normalized $1.465 \pm 0.019$ to $1.334 \pm 0.036$). Route changes in Fig.~\ref{fig:q3-mobility-rc} rise monotonically with speed for \batman{}, from $20.7 \pm 3.8$ (0\,m/s) to $92.0 \pm 3.1$ changes/node/min (20\,m/s), tracking actual neighbor turnover. DSDV remains flat around $794$--$822$ events/node/min across all speeds because periodic 5\,s table rebuilds mask real next-hop changes.
+Control overhead behaves differently for each protocol as speed goes up (Figs.~\ref{fig:q3-mobility-ovh} and~\ref{fig:q3-mobility-norm}). Between 2 and 20\,m/s, AODV overhead increases by $4.1\times$ ($879 \pm 318$\,B/s to $3597 \pm 970$\,B/s; normalized $0.037 \pm 0.014$ to $0.167 \pm 0.048$), DSDV stays almost unchanged ($7361 \pm 59$\,B/s to $7465 \pm 55$\,B/s; normalized $0.327$ to $0.351$), and \batman{} overhead actually drops by 21.4\% ($37354 \pm 523$\,B/s to $29351 \pm 894$\,B/s; normalized $1.465 \pm 0.019$ to $1.334 \pm 0.036$). For route changes (Fig.~\ref{fig:q3-mobility-rc}), \batman{} increases steadily with speed from $20.7 \pm 3.8$ (0\,m/s) to $92.0 \pm 3.1$ changes/node/min (20\,m/s), reflecting real neighbor changes. DSDV stays nearly flat around $794$--$822$ events/node/min at all speeds because its 5\,s periodic delete-and-add cycle dominates the count.
 
 \begin{figure*}[!t]
 \centering
@@ -104,9 +103,39 @@ Control traffic exhibits three opposite trends with speed (Figs.~\ref{fig:q3-mob
 
 \subsection{Node Failure and Route Recovery}
 \label{sec:q3-failure}
-% State the relay-selection assumption (busiest relay over the three protocols, per seed) and
-% the recovery-time definition; 30 seeds.
-\todo{failure results (Emir, \#18)}
+
+In this scenario, a busy relay node shuts down at $t = 120$\,s in a network of 30 static nodes. The assignment asks for the
+node which forwards the most packets, but it does not state which protocol should be used to identify it. Different
+protocols select different routes, so their busiest nodes are not necessarily the same. We made the following assumption:
+for each seed, all three protocols lose the same node, and this is the node with the largest \texttt{numForwarded} counter
+summed across the three protocols in a baseline run without a failure. The end points of the flows are excluded, since a
+flow cannot recover if its own source or destination fails. The failed node varies between seeds due to the differing node
+positions.
+
+We used 30 seeds here rather than 10. With just 10 seeds, only three AODV flows were affected by the failure, which is too
+few to compute a meaningful average.
+
+A flow is deemed to be affected if it was delivering packets immediately prior to the failure and then experiences a gap
+of at least 0.25\,s that starts within 0.1\,s of the failure. Flows which have a gap at the same time in the baseline run
+are not counted. The recovery time is the time between the shutdown and the first packet delivered after the gap. The
+results are presented in Table~\ref{tab:recovery} and Fig.~\ref{fig:q3-failure}.
+
+\begin{table}[!t]
+\caption{Route Recovery After the Failure of a Relay (30 Seeds)}
+\label{tab:recovery}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Protocol} & \textbf{Mean (s)} & \textbf{Median (s)} & \textbf{Max. (s)} & \textbf{Affected flows} \\
+\hline
+\batman{} & $8.58 \pm 1.30$ & 9.09 & 18.75 & 53 of 149 \\
+AODV      & $1.23 \pm 0.64$ & 0.61 & 7.59  & 20 of 105 \\
+DSDV      & $2.30 \pm 1.15$ & 1.16 & 6.63  & 20 of 126 \\
+\hline
+\end{tabular}
+\end{table}
 
 \begin{figure*}[!t]
 \centering
@@ -115,15 +144,30 @@ Control traffic exhibits three opposite trends with speed (Figs.~\ref{fig:q3-mob
 \subfloat[PDR]{\plot{0.32\textwidth}{Q3_Failure_pdr.pdf}}
 \hfil
 \subfloat[Route changes per node per minute]{\plot{0.32\textwidth}{Q3_Failure_route_changes_per_node_min.pdf}}
-\caption{Q3\_Failure: the busiest relay shuts down at $t=120$\,s, 30 static nodes (mean, 95\% CI).}
+\caption{Q3\_Failure: a busy relay shuts down at $t=120$\,s, 30 static nodes (mean, 95\% CI). The dots in (a) are single runs.}
 \label{fig:q3-failure}
 \end{figure*}
 
+The mean in Table~\ref{tab:recovery} is computed for each run first and then averaged across the runs, whereas the median
+and the maximum relate to individual flows. The last column compares the affected flows with all flows that were
+delivering packets prior to the failure.
+
+All affected flows recover. \batman{} is clearly the slowest protocol with $8.58 \pm 1.30$\,s, whereas AODV needs
+$1.23 \pm 0.64$\,s and DSDV $2.30 \pm 1.15$\,s. The confidence intervals of AODV and DSDV overlap, so our data does not
+reveal which of these two recovers more quickly. Section~\ref{sec:q3-discussion} links these recovery times to the protocol
+timers.
+
+The slower recovery does not greatly affect the overall outcome. Across the entire run, \batman{} still achieves the best
+PDR ($0.982 \pm 0.006$), compared with $0.752 \pm 0.030$ for DSDV and $0.684 \pm 0.063$ for AODV. Relative to the baseline
+without a failure, \batman{} loses $1.4 \pm 0.6$ percentage points. An affected flow suffers one period of disruption of
+around 9\,s, whereas AODV and DSDV lose packets throughout the run. These results are based on 30 seeds and are thus not
+identical to the 30-node values in Section~\ref{sec:q3-density}, which are based on 10 seeds.
+
 \subsection{ogmInterval Sweep (\batman{} Only)}
 \label{sec:q3-ogm}
-% Q3_OgmInterval (5 m/s) is required; Q3_OgmSpeed adds 2, 10, 20 m/s for discussion 4. The
-% Q3_OgmSpeed figures also contain the 5 m/s runs; Q3_OgmInterval_* figures show 5 m/s alone.
-\todo{ogmInterval results (Emir, \#18)}
+
+The assignment requests four OGM intervals at a maximum speed of 5\,m/s. We also carried out the sweep at 2, 10 and
+20\,m/s, since discussion question 4 concerns all speeds. All four speeds are shown in Fig.~\ref{fig:q3-ogm}.
 
 \begin{figure*}[!t]
 \centering
@@ -138,32 +182,110 @@ Control traffic exhibits three opposite trends with speed (Figs.~\ref{fig:q3-mob
 \label{fig:q3-ogm}
 \end{figure*}
 
+At 5\,m/s, the PDR drops from $0.985 \pm 0.007$ for an interval of 0.5\,s to $0.978 \pm 0.011$ for 1\,s,
+$0.956 \pm 0.027$ for 2\,s and $0.925 \pm 0.015$ for 4\,s. The overhead drops much more sharply, from
+$69786 \pm 1054$\,B/s to $8245 \pm 190$\,B/s. At every speed, doubling the interval approximately halves the overhead.
+
+The effect of the interval on the PDR varies strongly with the speed. At 2\,m/s, the PDR only drops slightly between the
+shortest and the longest interval, from $0.997 \pm 0.002$ to $0.977 \pm 0.017$. At 20\,m/s, it drops substantially, from
+$0.924 \pm 0.017$ to $0.701 \pm 0.038$.
+
+Less distinct variations are seen in the delay. At 20\,m/s, it is $19.3 \pm 4.8$\,ms for 0.5\,s and $26.4 \pm 4.9$\,ms for
+4\,s, but most differences between successive intervals lie within the confidence intervals.
+
+Finally, one limitation applies to the longest interval. We kept \param{originatorTimeout} at 10\,s for all runs. For an
+interval of 4\,s, this represents just 2.5 OGMs, so a few missing OGMs in a row can cause a still reachable originator to
+be removed. The recorded route changes support this: at 5\,m/s, a node removes around 5 routes per minute for an interval
+of 4\,s, compared with just 0.7 for 2\,s. Some of the packet losses at 4\,s may therefore result from the fixed timeout
+rather than from the interval itself.
+
 \subsection{Discussion}
 \label{sec:q3-discussion}
 % Answer the four discussion questions explicitly, one paragraph each, citing the figures.
 
 \textit{1) Lowest overhead in the static network and the effect of speed:}
-Across every well-connected static mesh ($N \in \{20, 30, 40\}$, Figs.~\ref{fig:q3-density-ovh} and \ref{fig:q3-density-norm}), AODV has the lowest overhead ($1517$--$1652$\,B/s; normalized $0.081$--$0.087$). Because INET's AODV defaults to \param{useHelloMessages = false}, idle nodes emit no periodic beacons; control messages (RREQ/RREP/RERR, averaging $51$\,B including UDP and IPv4 headers) are generated only on demand for the five active CBR flows and scale almost flatly with $N$. Both proactive protocols flood periodically at $O(N^2)$: \batman{} floods 48\,B OGMs every 1\,s (at 82--84\% of the $N^2 \times 48$\,B/s single-rebroadcast bound for $N \ge 20$), and DSDV floods 36\,B Hellos every 5\,s (exceeding its $N^2 \times 36/5$\,B/s single-flood baseline by 7--23\% due to shorter-hop re-floods). At $N=30$, DSDV sends $4.7\times$ and \batman{} sends $22.5\times$ more control bytes than AODV (rising to $8.6\times$ and $38.3\times$ at $N=40$). The sole static exception is the sparse $N=10$ case, where DSDV ($532 \pm 76$\,B/s, normalized $0.037$) undercuts AODV ($918 \pm 316$\,B/s, normalized $0.071$): partitioned flows force AODV into repeated RREQ retries (\param{rreqRetries = 2}) as CBR packets arrive every 100\,ms, whereas DSDV's small $N=10$ flood is naturally truncated by partitions.
+For all well-connected static meshes ($N \in \{20, 30, 40\}$, Figs.~\ref{fig:q3-density-ovh} and~\ref{fig:q3-density-norm}), AODV has the lowest routing overhead ($1517$--$1652$\,B/s, normalized $0.081$--$0.087$). Since INET's AODV has \param{useHelloMessages = false} by default, idle nodes do not send periodic beacons. Control packets (RREQ/RREP/RERR, averaging about 51\,B with UDP and IPv4 headers) are only sent on demand for the five active CBR flows, so overhead barely grows with $N$. The two proactive protocols flood periodically at $O(N^2)$: \batman{} floods 48\,B OGMs every 1\,s (reaching 82--84\% of the $N^2 \times 48$\,B/s single-rebroadcast bound for $N \ge 20$), and DSDV floods 36\,B Hellos every 5\,s (actually going 7--23\% above its $N^2 \times 36/5$\,B/s single-flood baseline because it re-floods shorter-hop copies). At $N = 30$, DSDV sends $4.7\times$ and \batman{} sends $22.5\times$ more control bytes than AODV, and at $N = 40$ these ratios reach $8.6\times$ and $38.3\times$. The only static exception is $N = 10$, where DSDV ($532 \pm 76$\,B/s, normalized $0.037$) is lower than AODV ($918 \pm 316$\,B/s, normalized $0.071$). In such a sparse, partially disconnected graph, unreachable flows make AODV keep retrying RREQs (\param{rreqRetries = 2}) as new CBR packets arrive every 100\,ms, while DSDV's $N = 10$ flood is small and stops at partitions.
 
-As maximum speed increases from 2 to 20\,m/s (Figs.~\ref{fig:q3-mobility-ovh} and \ref{fig:q3-mobility-norm}), this static ranking narrows markedly for three separate reasons. First, AODV control traffic grows $4.1\times$ ($879 \rightarrow 3597$\,B/s; normalized $0.037 \rightarrow 0.167$) because each link break on an active flow triggers an 802.11 link-break callback, an RERR, and a new network-wide RREQ flood. (Static 0\,m/s is higher at $1604$\,B/s than 2\,m/s because persistent marginal links in a few static seeds trigger continuous MAC link-break rediscoveries throughout the run.) Second, DSDV overhead stays essentially flat ($7361$--$7465$\,B/s) because INET's DSDV lacks triggered broken-link updates and remains locked to its 5\,s Hello schedule. Third, \batman{} overhead \emph{falls} by 21.4\% ($37354 \rightarrow 29351$\,B/s; normalized $1.465 \rightarrow 1.334$): \texttt{processOgm()} rebroadcasts a non-direct OGM only when it arrives from \texttt{orig.bestNextHop}, so when fast mobility carries the cached best next hop out of radio range before \texttt{averageTq()} (16\,s window) or \param{originatorTimeout} (10\,s) switches routes, copies arriving via alternate neighbors are not forwarded, pruning the flood. With only five active flows among 30 nodes, AODV still has the lowest overhead at 20\,m/s, yet the proactive-to-reactive ratio shrinks from $8.4\times$ to $2.1\times$ for DSDV/AODV and from $42.5\times$ to $8.2\times$ for \batman{}/AODV; under higher traffic fan-out or speed, AODV's linear-in-break-rate flooding would overtake fixed-rate proactive protocols.
+When maximum speed rises from 2 to 20\,m/s (Figs.~\ref{fig:q3-mobility-ovh} and~\ref{fig:q3-mobility-norm}), the overhead gap gets much smaller for three reasons. First, AODV control traffic grows $4.1\times$ ($879$ to $3597$\,B/s; normalized $0.037$ to $0.167$) because every link break on an active flow triggers an 802.11 link-break event, an RERR, and a new network-wide RREQ flood. (At 0\,m/s, AODV overhead is higher at $1604$\,B/s than at 2\,m/s because a few static seeds place flows across persistent weak links that keep causing MAC link-break rediscoveries.) Second, DSDV stays nearly flat ($7361$--$7465$\,B/s) because INET's DSDV does not send triggered updates on broken links and just keeps its fixed 5\,s Hello timer. Third, \batman{} overhead drops by 21.4\% ($37354$ to $29351$\,B/s; normalized $1.465$ to $1.334$): in \texttt{processOgm()}, a non-direct OGM is only rebroadcast if it comes from \texttt{orig.bestNextHop}, so when fast nodes move out of range before \texttt{averageTq()} (16\,s window) or \param{originatorTimeout} (10\,s) switches the route, copies from other neighbors are not forwarded and the flood shrinks. Because there are only five flows among 30 nodes, AODV still has the lowest overhead even at 20\,m/s, but the gap narrows from $8.4\times$ down to $2.1\times$ for DSDV/AODV and from $42.5\times$ down to $8.2\times$ for \batman{}/AODV. With more active flows or higher speeds, AODV's break-driven flooding would eventually pass the proactive protocols.
 
 \textit{2) Delivery ratio gap between \batman{} and DSDV (TQ versus hop count):}
-In static meshes, \batman{} outperforms DSDV by $+16.4$ to $+19.9$ percentage points in PDR ($0.999$ vs.\ $0.815$ at $N=30$, Fig.~\ref{fig:q3-density-pdr}) while cutting mean delay by $4$--$6\times$ ($4.8$ vs.\ $27.2$\,ms). The root cause is how each protocol's metric interacts with the log-normal shadowing channel ($\alpha=2.5, \sigma=2$), which creates a wide transitional grey zone ($\approx 100\%$ reception up to 120\,m, $\approx 57\%$ at 200\,m, $\approx 36\%$ at 220\,m, and $\approx 20\%$ at 240\,m). DSDV minimizes hop count, treating any edge that occasionally delivers a 36\,B Hello broadcast as equal in cost to a clean short link. Whenever a Hello succeeds across 200--240\,m, DSDV replaces a clean two-hop path with a lossy one-hop shortcut over which 512\,B unicast UDP frames, 802.11 ACKs, and ARP requests fail repeatedly. Scalar drop counters confirm this mechanism: at static $N=30$ (out of 13500 sent UDP packets), DSDV averages $2408.5 \pm 610.0$ MAC retry-limit drops ($29210.7$ retried unicast transmissions) and $1627.1 \pm 273.4$ IP ARP-failure drops, alongside $290.3 \pm 98.5$ no-route drops caused by \param{routeLifetime} matching \param{helloInterval} (Section~\ref{sec:q3-dsdv}). Increasing static density from 20 to 40 nodes supplies more marginal edge neighbors, causing DSDV's PDR to edge downward ($0.817 \rightarrow 0.798$) and its delay to double ($18.4 \rightarrow 36.3$\,ms).
+On static networks, \batman{} beats DSDV by $+16.4$ to $+19.9$ percentage points in PDR ($0.999$ vs.\ $0.815$ at $N = 30$, Fig.~\ref{fig:q3-density-pdr}) while keeping mean delay $4$--$6\times$ lower ($4.8$ vs.\ $27.2$\,ms). This comes from how each routing metric reacts to the log-normal shadowing channel ($\alpha = 2.5, \sigma = 2$), which creates a broad transitional region rather than a sharp radio cutoff ($\approx 100\%$ reception up to 120\,m, $\approx 57\%$ at 200\,m, $\approx 36\%$ at 220\,m, and $\approx 20\%$ at 240\,m). DSDV simply picks the fewest hops and treats any link that occasionally delivers a small 36\,B Hello broadcast the same as a clean short link. Whenever a Hello gets through over 200--240\,m, DSDV replaces a reliable two-hop route with a lossy one-hop shortcut, where 512\,B unicast UDP frames, 802.11 ACKs, and ARP packets fail often. The scalar drop counters confirm this: at static $N = 30$ (out of 13500 sent UDP packets), DSDV averages $2408.5 \pm 610.0$ MAC retry-limit drops ($29210.7$ retried unicast transmissions) and $1627.1 \pm 273.4$ IP ARP-failure drops, plus $290.3 \pm 98.5$ no-route drops caused by \param{routeLifetime} being equal to \param{helloInterval} (Section~\ref{sec:q3-dsdv}). Going from 20 to 40 static nodes adds more edge-of-range neighbors, so DSDV's PDR actually drifts down ($0.817 \rightarrow 0.798$) and its delay doubles ($18.4 \rightarrow 36.3$\,ms).
 
-\batman{}, by contrast, evaluates paths via multiplicative $\TQpath$ with \param{hopPenalty = 15} averaged over \param{tqAverageWindow = 16} sequence numbers with missing OGMs counted as zero. A lossy grey-zone link is therefore penalized twice---both through a low echo-derived $\TQlocal$ and through zero entries for dropped OGMs---steering traffic onto clean multi-hop relays (as isolated in \texttt{Q1\_Diamond}, Section~\ref{sec:q1-diamond}) and allowing higher density to lift PDR to $0.999$. Under mobility (Fig.~\ref{fig:q3-mobility-pdr}), the PDR gap narrows from $+18.4$ points (0\,m/s) to $+11.5$ points at 2\,m/s---where gentle motion breaks DSDV's persistent static grey-zone routes, cutting DSDV's MAC retry drops by 35\% and ARP failures by 34\%---and down to $+2.9$ points at 20\,m/s ($0.861 \pm 0.038$ vs.\ $0.832 \pm 0.022$, overlapping CIs). At 20\,m/s, a neighbor crosses radio range in roughly 10\,s, so \batman{}'s 16\,s historical TQ window and \param{tqHysteresis = 20} lag behind topology changes, whereas DSDV refreshes routes immediately on each 5\,s Hello without averaging. As Section~\ref{sec:q3-ogm} shows, halving \param{ogmInterval} to 0.5\,s restores \batman{}'s 20\,m/s PDR to $0.924 \pm 0.017$ ($+9.2$ points over DSDV).
+\batman{}, on the other hand, ranks paths by multiplicative $\TQpath$ with \param{hopPenalty = 15}, averaged over \param{tqAverageWindow = 16} sequence numbers where missing OGMs count as zero. A lossy long link gets penalized twice, once through its low echo-based $\TQlocal$ and again through zero entries for lost OGMs, so traffic takes clean multi-hop paths instead (the same effect seen in \texttt{Q1\_Diamond}, Section~\ref{sec:q1-diamond}). Because of this, adding more nodes gives \batman{} better relays and pushes PDR to $0.999$. Under mobility (Fig.~\ref{fig:q3-mobility-pdr}), the PDR gap shrinks from $+18.4$ points at 0\,m/s to $+11.5$ points at 2\,m/s, because slow movement breaks DSDV's stuck static grey-zone routes (cutting its MAC retry drops by 35\% and ARP drops by 34\%). By 20\,m/s, the gap narrows to $+2.9$ points ($0.861 \pm 0.038$ vs.\ $0.832 \pm 0.022$, with overlapping CIs). At that speed, a neighbor crosses radio range in roughly 10\,s, so \batman{}'s 16\,s averaging window and \param{tqHysteresis = 20} react too slowly to moving neighbors, while DSDV replaces routes on each 5\,s Hello without any averaging. As shown in Section~\ref{sec:q3-ogm}, reducing \param{ogmInterval} to 0.5\,s brings \batman{}'s 20\,m/s PDR back up to $0.924 \pm 0.017$ ($+9.2$ points above DSDV).
 
 \textit{3) Route recovery time and protocol timers:}
-% ogmInterval, windowSize, originatorTimeout for B.A.T.M.A.N.; corresponding AODV and DSDV
-% parameters (read them from the INET NED files).
-\todo{Emir, \#18}
+\batman{} has no message that reports a failure. A dead next hop is replaced in one of two ways. The first is the timeout:
+the neighbor is removed when it has not transmitted for longer than \param{originatorTimeout} (10\,s). The check runs every
+second, and the last OGM was received up to about one second before the failure, so this takes 9 to 11\,s. In our runs, 24
+of the 53 affected flows recovered between 9 and 11.1\,s after the failure. The second is the average: the TQ of the dead
+path drops with each missing sequence number, until another neighbor is better by the hysteresis of 20. This can be faster,
+and 22 flows recovered earlier. Its speed depends on \param{ogmInterval} and on the length of the average.
+
+However, the second way often does not help in time, since nodes only forward the OGMs of their best next hop. If all
+neighbors of a node also used the dead relay, no further OGMs of the destination arrive. Consequently, the newest sequence
+number does not advance and the average does not decrease. The remaining 7 flows took more than 11.1\,s to recover. We
+traced one of them in the log: its first replacement route did not deliver packets either, and a second replacement was
+required.
+
+Reducing \param{ogmInterval} hastens the decrease of the average but does not affect the timeout. Reducing
+\param{originatorTimeout} would shorten the recovery of the large group at 9 to 11\,s, but it would also cause working
+routes to be removed if a few OGMs are lost. The parameter \param{windowSize} has no direct effect, since the window is only
+used for RQ and EQ and not for the timeout or the path average. These statements follow from the algorithm, as we did not
+vary the two timers in the failure scenario.
+
+AODV responds to the failure itself rather than to a timer. After reaching its retry limit, the MAC layer reports the
+broken link. AODV then sends an error message to the source, which initiates a new route search. The next packet of a flow
+is sent within 100\,ms, so the failure is detected rapidly, and half of the affected flows recovered within around 0.6\,s.
+The slowest flows took 4.5 and 7.6\,s. They likely required more than one route search, since AODV waits for
+\param{netTraversalTime} (2.8\,s) before it repeats a request, with at most two retries (\param{rreqRetries}). The parameter
+\param{activeRouteTimeout} (3\,s) is irrelevant for flows which send a packet every 100\,ms.
+
+DSDV has no failure message in INET either. A route is replaced when a Hello message arrives via another neighbor, or it
+expires after \param{routeLifetime}. Both \param{helloInterval} and \param{routeLifetime} are 5\,s. The affected flows split
+into two groups: 15 of 20 recovered within 2\,s and 5 after 5.3 to 6.6\,s. They received a new route in the first or in the
+second Hello round after the failure. The short mean is partly coincidental. All nodes send their first Hello within the
+first second of the simulation and then every 5\,s, so a round starts immediately after $t = 120$\,s. Should the failure
+occur just after such a round, the recovery could take up to around 5\,s longer.
 
 \textit{4) Is there an ogmInterval that is best for all speeds?}
-\todo{Emir, \#18}
+No single \param{ogmInterval} is optimal for all speeds. Table~\ref{tab:ogm-loss} indicates the PDR lost relative to an
+interval of 0.5\,s. The differences are calculated per seed.
+
+\begin{table}[!t]
+\caption{PDR Lost Compared With \param{ogmInterval} $=0.5$\,s (Percentage Points, Mean $\pm$ 95\% CI, 10 Seeds)}
+\label{tab:ogm-loss}
+\centering
+\footnotesize
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Max. speed} & \textbf{1 s} & \textbf{2 s} & \textbf{4 s} \\
+\hline
+2 m/s  & $0.1 \pm 0.3$ & $0.3 \pm 0.5$  & $2.0 \pm 1.6$ \\
+5 m/s  & $0.7 \pm 1.3$ & $2.9 \pm 2.4$  & $6.0 \pm 1.7$ \\
+10 m/s & $2.5 \pm 1.9$ & $8.9 \pm 3.5$  & $12.1 \pm 4.2$ \\
+20 m/s & $6.3 \pm 3.6$ & $14.0 \pm 3.2$ & $22.3 \pm 3.5$ \\
+\hline
+\end{tabular}
+\end{table}
+
+The best interval depends on how the delivery ratio is balanced against the overhead. An interval of 0.5\,s provides the
+highest mean PDR at all speeds, but this is not cost-effective at low speeds. For example, at 2\,m/s, an interval of 2\,s
+causes a non-significant loss of just $0.3 \pm 0.5$ points and transmits only around a quarter of the control bytes (18618
+versus 72727\,B/s). At 5\,m/s, 1\,s is the longest interval without a significant loss. At both 10 and 20\,m/s, all
+intervals longer than 0.5\,s cause a significant loss.
+
+The reason is the length of the average. It covers 16 sequence numbers, which is 8\,s for an interval of 0.5\,s but 64\,s
+for 4\,s. After this time, a slow neighbor is still a good neighbor. However, a fast neighbor may leave the radio range
+long before its average has dropped, and packets are then sent to it in vain.
+
+At 10 and 20\,m/s, the best interval was the shortest one that we tested, so an even shorter interval might provide further
+benefit. If a single interval is to be used across all speeds, the default of 1\,s is a sensible compromise. At worst, it
+loses 6.3 points compared with 0.5\,s, while halving the overhead.
 
 \subsection{Deviations of INET's DSDV}
 \label{sec:q3-dsdv}
 
-Following the assignment instructions, INET 4.7.0's \texttt{Dsdv} module (\texttt{Dsdv.cc}, \texttt{Dsdv.ned}) was not modified; instead, we audited its source code and verified six behavioral deviations from Perkins and Bhagwat's DSDV specification~\cite{dsdv} across all 80 DSDV runs of \texttt{Q3\_Density} and \texttt{Q3\_Mobility} (plus 30 runs of \texttt{Q3\_Failure}). Table~\ref{tab:dsdv-dev} summarizes each deviation and its measured impact.
+As instructed in the assignment, we did not modify INET~4.7.0's \texttt{Dsdv} module (\texttt{Dsdv.cc}, \texttt{Dsdv.ned}). Instead, we checked its source code and compared it with our 80 DSDV runs from \texttt{Q3\_Density} and \texttt{Q3\_Mobility} (and 30 runs from \texttt{Q3\_Failure}). We found six differences from Perkins and Bhagwat's DSDV specification~\cite{dsdv}, summarized in Table~\ref{tab:dsdv-dev}.
 
 \begin{table*}[!t]
 \caption{Observed Deviations of INET 4.7.0 \texttt{Dsdv} From the Standard DSDV Protocol Specification~\cite{dsdv}}
@@ -174,19 +296,19 @@ Following the assignment instructions, INET 4.7.0's \texttt{Dsdv} module (\textt
 \hline
 \textbf{\#} & \textbf{Standard DSDV} & \textbf{INET 4.7.0 \texttt{Dsdv} Behavior} & \textbf{Measured Impact in Q3 (80 Runs)} \\
 \hline
-1 & Periodic full and triggered incremental table dumps to 1-hop neighbors & Floods single-originator 16\,B \texttt{DsdvHello} packets directly over IPv4 (\texttt{Protocol::manet}, no UDP) & Every control packet is exactly 36.0\,B ($16 + 20$\,B IPv4); control rate grows as $O(N^2)$ ($14.8 \rightarrow 393.4$\,pkts/s for $N=10$--$40$) and stays flat under mobility ($7361$--$7465$\,B/s). \\
+1 & Periodic full and triggered incremental table dumps to 1-hop neighbors & Floods single-originator 16\,B \texttt{DsdvHello} packets directly over IPv4 (\texttt{Protocol::manet}, no UDP) & Every control packet is exactly 36.0\,B ($16 + 20$\,B IPv4); packet rate grows as $O(N^2)$ ($14.8 \rightarrow 393.4$\,pkts/s for $N=10$--$40$) and stays flat with speed ($7361$--$7465$\,B/s). \\
 \hline
-2 & Updates existing routing-table entries in place on sequence-number refresh & Calls \texttt{rt->deleteRoute()} then \texttt{rt->addRoute()} on every accepted Hello, even if next hop and hops are unchanged & \texttt{routeTableModified} is strictly $0$ across all 80 runs while \texttt{added} $\approx$ \texttt{deleted}, creating a periodic refresh floor of $2(N-1)(60/5) = 696$ events/node/min at static $N=30$ (measured $821.9 \pm 4.2$). \\
+2 & Updates existing routing-table entries in place on sequence-number refresh & Calls \texttt{rt->deleteRoute()} then \texttt{rt->addRoute()} on every accepted Hello, even when next hop and hop count stay the same & \texttt{routeTableModified} is strictly $0$ in all 80 runs while \texttt{added} $\approx$ \texttt{deleted}, giving a refresh floor of $2(N-1)(60/5) = 696$ events/node/min at static $N=30$ (measured $821.9 \pm 4.2$). \\
 \hline
-3 & Weighted settling-time damping before advertising newly learned routes & Immediately installs and schedules rebroadcast of the first newer \texttt{seqNum}, then deletes, re-adds, and rebroadcasts \emph{again} on any later shorter-hop copy (\texttt{isForwardHello = false}) & \texttt{ctrl\_pkts} equals \texttt{route\_table\_added} $+ 54N$ with zero error across all 80 runs; duplicate shorter-hop floods inflate overhead and route events by $+7.6\%$ ($N=20$), $+18.1\%$ ($N=30$), and $+23.5\%$ ($N=40$). \\
+3 & Weighted settling-time damping before advertising new routes & Installs and rebroadcasts the first newer \texttt{seqNum} right away, then deletes, re-adds, and rebroadcasts again if a shorter-hop copy arrives later (\texttt{isForwardHello = false}) & \texttt{ctrl\_pkts} equals \texttt{route\_table\_added} $+ 54N$ exactly across all 80 runs; extra shorter-hop floods raise overhead and route events by $+7.6\%$ ($N=20$), $+18.1\%$ ($N=30$), and $+23.5\%$ ($N=40$). \\
 \hline
-4 & Route timeout safely exceeds periodic update interval & Defaults both \param{routeLifetime} and \param{helloInterval} to 5\,s, while Hellos incur \param{broadcastDelay} plus $0.01$--$0.50$\,s/hop jitter & Multi-hop refreshes routinely arrive after \texttt{purge()} deletes the previous route, producing spurious \texttt{packetDropNoRouteFound} drops even on static meshes ($579.4$, $290.3$, and $236.2$ at $N=20, 30, 40$). \\
+4 & Route timeout safely longer than the periodic update interval & Defaults both \param{routeLifetime} and \param{helloInterval} to 5\,s, while Hellos have \param{broadcastDelay} plus $0.01$--$0.50$\,s/hop jitter & Multi-hop refreshes often arrive after \texttt{purge()} already removed the old entry, causing \texttt{packetDropNoRouteFound} drops even in static runs ($579.4$, $290.3$, and $236.2$ at $N=20, 30, 40$). \\
 \hline
-5 & Triggered odd sequence numbers with $\infty$ metric on broken links & Increments only even sequence numbers (\texttt{+= 2}); implements no link-break callback or $\infty$-metric advertisement & Broken routes expire passively after 5\,s or at the next Hello flood, explaining DSDV's speed-invariant overhead and its two-round recovery distribution in \texttt{Q3\_Failure}. \\
+5 & Triggered odd sequence numbers with $\infty$ metric on broken links & Only uses even sequence numbers (\texttt{+= 2}); has no link-break callback or $\infty$-metric advertisements & Stale routes expire passively after 5\,s or on the next Hello round, which explains DSDV's flat mobility overhead and its two-round recovery pattern in \texttt{Q3\_Failure}. \\
 \hline
-6 & Configurable \param{netmask} parameter & \texttt{par("netmask")} is commented out and hardcoded to \texttt{ALLONES\_ADDRESS} (\texttt{/32}) & \texttt{**.dsdv.netmask = "255.255.255.0"} in \texttt{omnetpp.ini} has no effect; all DSDV routes are installed as \texttt{/32} host routes, matching \batman{}'s granularity. \\
+6 & Configurable \param{netmask} parameter & \texttt{par("netmask")} is commented out and hardcoded to \texttt{ALLONES\_ADDRESS} (\texttt{/32}) & \texttt{**.dsdv.netmask = "255.255.255.0"} in \texttt{omnetpp.ini} is ignored; all DSDV routes are installed as \texttt{/32} host routes, matching \batman{} \\
 \hline
 \end{tabular}
 \end{table*}
 
-Two reporting caveats follow directly from these artifacts. First, in Figs.~\ref{fig:q3-density-rc} and \ref{fig:q3-mobility-rc}, DSDV's high route-change rate ($153.5$--$1156.3$ events/node/min static; $793.9$--$805.5$ mobile) measures periodic delete-then-add refreshes and duplicate shorter-hop churn (deviations 2 and 3) rather than genuine next-hop changes, whereas \batman{}'s \texttt{routeChanged} signal ($5.6$--$40.3$ static; $40.4$--$92.0$ mobile) counts only actual route additions, next-hop switches, and removals. Second, \texttt{Dsdv::start()} schedules every node's initial Hello within $[0, 1]$\,s (\texttt{maxVariance = 1}\,s) instead of spreading transmissions across the full 5\,s interval, synchronizing network-wide Hello waves every 5\,s and aligning a fresh wave right after $t=120$\,s in \texttt{Q3\_Failure} (Section~\ref{sec:q3-failure}).
+Two points are important when reading our Q3 plots because of these implementation details. First, in Figs.~\ref{fig:q3-density-rc} and~\ref{fig:q3-mobility-rc}, DSDV's large route-change counts ($153.5$--$1156.3$ events/node/min static and $793.9$--$805.5$ mobile) mostly come from periodic delete-then-add refreshes and duplicate shorter-hop replacements (deviations~2 and~3) rather than actual next-hop changes. In comparison, \batman{}'s \texttt{routeChanged} signal ($5.6$--$40.3$ static and $40.4$--$92.0$ mobile) only fires on real route additions, next-hop switches, and removals. Second, \texttt{Dsdv::start()} schedules every node's first Hello within $[0, 1]$\,s (\texttt{maxVariance = 1}\,s) instead of spreading them over the full 5\,s interval. This keeps network-wide Hello floods grouped into 1\,s waves every 5\,s, placing a fresh Hello wave right after $t = 120$\,s in \texttt{Q3\_Failure} (Section~\ref{sec:q3-failure}).
